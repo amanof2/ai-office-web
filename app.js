@@ -10,6 +10,7 @@
   var POLL_CHAT_MS = 28000;
   var FEED_LIMIT = 200;
   var VALID_TURNS = [4, 6, 8];
+  var VALID_TARGETS = ["web", "pickle", "cookie"];
   var GIS_SCRIPT_URL = "https://accounts.google.com/gsi/client";
 
   var STORAGE = {
@@ -29,6 +30,7 @@
   var SPEAKERS = {
     pickle: { key: "pickle", name: "피클AI", avatar: "피" },
     muse: { key: "muse", name: "메타 뮤즈", avatar: "뮤" },
+    cookie: { key: "cookie", name: "쿠키(ChatGPT)", avatar: "쿠" },
   };
 
   var state = {
@@ -121,7 +123,15 @@
   }
 
   function speakerFor(source) {
-    return source === "pickle" ? SPEAKERS.pickle : SPEAKERS.muse;
+    if (source === "pickle") return SPEAKERS.pickle;
+    if (source === "cookie") return SPEAKERS.cookie;
+    return SPEAKERS.muse;
+  }
+
+  function targetName(target) {
+    if (target === "pickle") return SPEAKERS.pickle.name;
+    if (target === "cookie") return SPEAKERS.cookie.name;
+    return SPEAKERS.muse.name;
   }
 
   function formatTime(iso) {
@@ -399,13 +409,13 @@
 
   function restorePrefs() {
     var t = safeGet(STORAGE.officeTarget);
-    if (t === "web" || t === "pickle") state.officeTarget = t;
+    if (VALID_TARGETS.indexOf(t) >= 0) state.officeTarget = t;
     var m = safeGet(STORAGE.chatMode);
     if (m === "once" || m === "meeting") state.chatMode = m;
     var turns = parseInt(safeGet(STORAGE.chatTurns), 10);
     state.chatTurns = VALID_TURNS.indexOf(turns) >= 0 ? turns : 4;
     var ct = safeGet(STORAGE.chatTarget);
-    if (ct === "web" || ct === "pickle") state.chatTarget = ct;
+    if (VALID_TARGETS.indexOf(ct) >= 0) state.chatTarget = ct;
     state.clearedAt = safeGet(STORAGE.clearedAt) || null;
     var tab = safeGet(STORAGE.tab);
     if (tab === "office" || tab === "chat") state.activeTab = tab;
@@ -648,8 +658,10 @@
   }
 
   function composeSequence(n) {
+    // 3자 순환: 메타 뮤즈 → 피클AI → 쿠키(ChatGPT) → 메타 뮤즈 …
+    var cycle = [SPEAKERS.muse.name, SPEAKERS.pickle.name, SPEAKERS.cookie.name];
     var names = [];
-    for (var i = 0; i < n; i++) names.push(i % 2 === 0 ? "메타 뮤즈" : "피클AI");
+    for (var i = 0; i < n; i++) names.push(cycle[i % cycle.length]);
     return names.join(" → ");
   }
 
@@ -661,7 +673,7 @@
         hint: n + "턴 자동 회의 · " + composeSequence(n) + " 순서로 이어서 답해요. 회의 중에는 새 안건을 만들지 않아요.",
       };
     }
-    var name = state.chatTarget === "pickle" ? "피클AI" : "메타 뮤즈";
+    var name = targetName(state.chatTarget);
     return {
       placeholder: name + "에게 한 번만 물어볼 내용을 적어 주세요",
       hint: "1회 질문 · " + name + "에게 한 번 물어보고 답을 받아요.",
@@ -683,7 +695,7 @@
   }
 
   function setChatTarget(target) {
-    if (target !== "web" && target !== "pickle") return;
+    if (VALID_TARGETS.indexOf(target) < 0) return;
     state.chatTarget = target;
     safeSet(STORAGE.chatTarget, target);
     applyComposerUI();
@@ -964,12 +976,11 @@
     for (var i = 0; i < officePills.length; i++) {
       officePills[i].addEventListener("click", function () {
         var target = this.getAttribute("data-target");
-        if (target !== "web" && target !== "pickle") return;
+        if (VALID_TARGETS.indexOf(target) < 0) return;
         state.officeTarget = target;
         safeSet(STORAGE.officeTarget, target);
         applyOfficePrefsUI();
-        $("office-hint").textContent =
-          (target === "pickle" ? "피클AI" : "메타 뮤즈") + "에게 1회 질문을 보내요.";
+        $("office-hint").textContent = targetName(target) + "에게 1회 질문을 보내요.";
       });
     }
 
@@ -1026,6 +1037,8 @@
   window.AIOffice = {
     parseMeetingMessage: parseMeetingMessage,
     speakerFor: speakerFor,
+    targetName: targetName,
+    composeSequence: composeSequence,
     getConfig: getConfig,
     POLL_OFFICE_MS: POLL_OFFICE_MS,
     POLL_CHAT_MS: POLL_CHAT_MS,

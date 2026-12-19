@@ -9,6 +9,10 @@
   --lav-border: #D9CDFF;
   --lav-strong: #8B6CF6;
   --lav-text: #5538C7;
+  --cookie: #FFE9D2;
+  --cookie-border: #FFD0A1;
+  --cookie-strong: #E8781E;
+  --cookie-text: #8A3D08;
   --bg: #F4F5F7;
   --card: #FFFFFF;
   --line: #E5E8EE;
@@ -275,6 +279,13 @@ button:focus-visible, textarea:focus-visible {
   color: #fff;
 }
 
+.target-pill[data-target="cookie"].is-selected,
+.target-pill[data-chat-target="cookie"].is-selected {
+  background: var(--cookie-strong);
+  border-color: var(--cookie-strong);
+  color: #fff;
+}
+
 textarea {
   width: 100%;
   border: 1px solid var(--line);
@@ -363,6 +374,7 @@ textarea:focus {
 
 .chip-muse { background: var(--lav); color: var(--lav-text); }
 .chip-pickle { background: var(--mint); color: var(--mint-text); }
+.chip-cookie { background: var(--cookie); color: var(--cookie-text); }
 
 .time { font-size: 11px; color: #9CA3AF; }
 
@@ -479,6 +491,7 @@ textarea:focus {
 
 .avatar-pickle { background: var(--mint-strong); }
 .avatar-muse { background: var(--lav-strong); }
+.avatar-cookie { background: var(--cookie-strong); }
 
 .bubble-wrap {
   display: flex;
@@ -503,6 +516,7 @@ textarea:focus {
 .name { font-weight: 700; }
 .name-muse { color: var(--lav-text); }
 .name-pickle { color: var(--mint-text); }
+.name-cookie { color: var(--cookie-text); }
 .name-me { color: #4B5563; }
 
 .badge {
@@ -539,6 +553,13 @@ textarea:focus {
   background: var(--mint);
   color: #0B3B2C;
   border: 1px solid var(--mint-border);
+  border-bottom-left-radius: 4px;
+}
+
+.bubble-cookie {
+  background: var(--cookie);
+  color: #4A2205;
+  border: 1px solid var(--cookie-border);
   border-bottom-left-radius: 4px;
 }
 
