@@ -13,6 +13,10 @@
   --cookie-border: #FFD0A1;
   --cookie-strong: #E8781E;
   --cookie-text: #8A3D08;
+  --gemini: #E3E9FF;
+  --gemini-border: #C2CFFC;
+  --gemini-strong: #4263EB;
+  --gemini-text: #1E3399;
   --bg: #F4F5F7;
   --card: #FFFFFF;
   --line: #E5E8EE;
@@ -286,6 +290,13 @@ button:focus-visible, textarea:focus-visible {
   color: #fff;
 }
 
+.target-pill[data-target="gemini"].is-selected,
+.target-pill[data-chat-target="gemini"].is-selected {
+  background: var(--gemini-strong);
+  border-color: var(--gemini-strong);
+  color: #fff;
+}
+
 textarea {
   width: 100%;
   border: 1px solid var(--line);
@@ -375,6 +386,7 @@ textarea:focus {
 .chip-muse { background: var(--lav); color: var(--lav-text); }
 .chip-pickle { background: var(--mint); color: var(--mint-text); }
 .chip-cookie { background: var(--cookie); color: var(--cookie-text); }
+.chip-gemini { background: var(--gemini); color: var(--gemini-text); }
 
 .time { font-size: 11px; color: #9CA3AF; }
 
@@ -492,6 +504,7 @@ textarea:focus {
 .avatar-pickle { background: var(--mint-strong); }
 .avatar-muse { background: var(--lav-strong); }
 .avatar-cookie { background: var(--cookie-strong); }
+.avatar-gemini { background: var(--gemini-strong); }
 
 .bubble-wrap {
   display: flex;
@@ -517,6 +530,7 @@ textarea:focus {
 .name-muse { color: var(--lav-text); }
 .name-pickle { color: var(--mint-text); }
 .name-cookie { color: var(--cookie-text); }
+.name-gemini { color: var(--gemini-text); }
 .name-me { color: #4B5563; }
 
 .badge {
@@ -560,6 +574,13 @@ textarea:focus {
   background: var(--cookie);
   color: #4A2205;
   border: 1px solid var(--cookie-border);
+  border-bottom-left-radius: 4px;
+}
+
+.bubble-gemini {
+  background: var(--gemini);
+  color: #14205C;
+  border: 1px solid var(--gemini-border);
   border-bottom-left-radius: 4px;
 }
 
@@ -815,6 +836,46 @@ textarea:focus {
 }
 
 .btn-cookie-send:disabled { opacity: 0.55; cursor: default; }
+
+/* ---------- 제미나이(Gemini) 응답 도우미 — 블루/인디고 계열 ---------- */
+.cookie-helper.helper-gemini {
+  background: var(--gemini);
+  border-color: var(--gemini-border);
+}
+
+.helper-gemini .cookie-helper-title,
+.helper-gemini .cookie-helper-hint,
+.helper-gemini .cookie-question {
+  color: var(--gemini-text);
+}
+
+.helper-gemini .cookie-copy-btn {
+  border-color: var(--gemini-border);
+  color: var(--gemini-text);
+}
+
+.helper-gemini .cookie-copy-btn.is-copied {
+  background: var(--gemini-strong);
+  border-color: var(--gemini-strong);
+  color: #fff;
+}
+
+.helper-gemini .cookie-question-text {
+  border-color: var(--gemini-border);
+}
+
+.helper-gemini .cookie-reply-input {
+  border-color: var(--gemini-border);
+}
+
+.helper-gemini .cookie-reply-input:focus {
+  border-color: var(--gemini-strong);
+  box-shadow: 0 0 0 3px rgba(66, 99, 235, 0.16);
+}
+
+.helper-gemini .cookie-reply-input:disabled { background: #F3F5FF; }
+
+.helper-gemini .btn-cookie-send { background: var(--gemini-strong); }
 
 /* ---------- 모바일 390px ---------- */
 @media (max-width: 420px) {
