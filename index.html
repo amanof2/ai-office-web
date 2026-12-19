@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#1F2430">
+  <title>AI 비서실</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app">
+    <!-- 로그인 게이트: Google 로그인 전에는 아무 화면도 보이지 않는다 -->
+    <section id="signin-screen" class="screen signin" aria-labelledby="signin-title">
+      <div class="signin-card">
+        <div class="brand-mark" aria-hidden="true">🏢</div>
+        <h1 id="signin-title">AI 비서실</h1>
+        <p class="signin-desc">피클AI · 메타 뮤즈가 함께 회의하는 웹 비서실</p>
+        <div id="google-signin-button" class="google-button"></div>
+        <p id="signin-message" class="signin-message" role="alert" hidden></p>
+        <p class="signin-note">Google 계정으로 로그인하면 24시간 유효한 세션 토큰이 이 브라우저 탭(sessionStorage)에만 저장돼요.</p>
+      </div>
+    </section>
+
+    <!-- 로그인 후 본 화면 -->
+    <section id="app-screen" class="screen app-screen" hidden>
+      <header class="topbar">
+        <div class="topbar-title">
+          <span class="brand-dot" aria-hidden="true"></span>
+          <h1>AI 비서실</h1>
+        </div>
+        <div class="topbar-user">
+          <span id="user-email" class="user-email"></span>
+          <button id="logout-button" class="btn-ghost" type="button">로그아웃</button>
+        </div>
+      </header>
+
+      <nav class="tabs" role="tablist" aria-label="비서실 화면">
+        <button id="tab-office-btn" class="tab is-active" role="tab" aria-selected="true" aria-controls="tab-office" type="button">비서실 지시</button>
+        <button id="tab-chat-btn" class="tab" role="tab" aria-selected="false" aria-controls="tab-chat" type="button">에이전트 채팅방</button>
+      </nav>
+
+      <!-- 탭 1: 비서실 지시 (대상 선택 → 1회 질문, 25초 폴링, 표시 즉시 ack) -->
+      <main id="tab-office" class="panel" role="tabpanel" aria-labelledby="tab-office-btn">
+        <form id="office-form" class="composer-card" novalidate>
+          <div class="field-label">대상 선택</div>
+          <div class="pill-row" role="radiogroup" aria-label="지시 대상">
+            <button type="button" class="pill target-pill" data-target="web" role="radio" aria-checked="false">메타 뮤즈</button>
+            <button type="button" class="pill target-pill" data-target="pickle" role="radio" aria-checked="false">피클AI</button>
+          </div>
+          <label class="sr-only" for="office-input">지시 내용</label>
+          <textarea id="office-input" rows="3" maxlength="4000" placeholder="한 번만 물어볼 내용을 적어 주세요"></textarea>
+          <div class="form-foot">
+            <span id="office-hint" class="hint">한 번의 질문으로 답을 받아요.</span>
+            <button id="office-send" class="btn-primary" type="submit">지시 보내기</button>
+          </div>
+        </form>
+
+        <div class="sync-row">
+          <span id="office-sync">25초마다 새 답변을 확인해요</span>
+          <button id="office-refresh" class="btn-link" type="button">지금 확인</button>
+        </div>
+
+        <div id="office-list" class="card-list" aria-live="polite"></div>
+        <p id="office-empty" class="empty-state">아직 보낸 지시가 없어요. 위에서 대상을 고르고 첫 지시를 보내 보세요.</p>
+      </main>
+
+      <!-- 탭 2: 에이전트 채팅방 (28초 피드 동기화, 말풍선 대화) -->
+      <main id="tab-chat" class="panel panel-chat" role="tabpanel" aria-labelledby="tab-chat-btn" hidden>
+        <div class="chat-toolbar">
+          <span id="chat-sync" class="sync-text">28초마다 새 메시지를 불러와요</span>
+          <div class="chat-tools">
+            <button id="chat-clear" class="btn-link" type="button">정리</button>
+            <button id="chat-restore" class="btn-link" type="button" hidden>되돌리기</button>
+          </div>
+        </div>
+
+        <div id="chat-feed" class="chat-feed" aria-live="polite"></div>
+        <p id="chat-empty" class="empty-state">아직 대화가 없어요. 첫 질문이나 회의를 시작해 보세요.</p>
+
+        <form id="chat-form" class="chat-composer" novalidate>
+          <div id="chat-status" class="chat-status" role="status" aria-live="polite">대기 중인 질문이 없어요</div>
+
+          <div class="chat-controls">
+            <div class="mode-toggle" role="radiogroup" aria-label="질문 방식">
+              <button type="button" id="mode-once" class="mode-btn" role="radio" aria-checked="false" data-mode="once">1회 질문</button>
+              <button type="button" id="mode-meeting" class="mode-btn" role="radio" aria-checked="false" data-mode="meeting">자동 회의</button>
+            </div>
+            <div id="turns-row" class="pill-row turns-row" role="radiogroup" aria-label="회의 턴 수" hidden>
+              <button type="button" class="pill turn-pill" data-turns="4" role="radio" aria-checked="false">4턴</button>
+              <button type="button" class="pill turn-pill" data-turns="6" role="radio" aria-checked="false">6턴</button>
+              <button type="button" class="pill turn-pill" data-turns="8" role="radio" aria-checked="false">8턴</button>
+            </div>
+            <div id="chat-target-row" class="pill-row target-row" role="radiogroup" aria-label="대상 선택">
+              <button type="button" class="pill target-pill" data-chat-target="web" role="radio" aria-checked="false">메타 뮤즈</button>
+              <button type="button" class="pill target-pill" data-chat-target="pickle" role="radio" aria-checked="false">피클AI</button>
+            </div>
+          </div>
+
+          <div class="composer-input-row">
+            <label class="sr-only" for="chat-input">메시지 입력</label>
+            <textarea id="chat-input" rows="2" maxlength="4000" placeholder="한 번만 물어볼 내용을 적어 주세요"></textarea>
+            <button id="chat-send" class="btn-primary btn-send" type="submit">보내기</button>
+          </div>
+          <p id="chat-hint" class="hint chat-hint"></p>
+        </form>
+      </main>
+
+      <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+    </section>
+  </div>
+
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
