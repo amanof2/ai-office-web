@@ -685,6 +685,137 @@ textarea:focus {
 
 .toast.is-error { background: var(--danger); }
 
+/* ---------- 쿠키(ChatGPT) 응답 도우미 ---------- */
+.cookie-helper-row {
+  margin-left: 42px;
+  max-width: calc(100% - 42px);
+  min-width: 0;
+}
+
+.cookie-helper {
+  background: var(--cookie);
+  border: 1px solid var(--cookie-border);
+  border-radius: 14px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.card .cookie-helper { margin-top: 10px; }
+
+.cookie-helper-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.cookie-helper-title {
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--cookie-text);
+}
+
+.cookie-copy-btn {
+  border: 1px solid var(--cookie-border);
+  background: #fff;
+  color: var(--cookie-text);
+  border-radius: 999px;
+  padding: 5px 11px;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.2;
+  flex: 0 0 auto;
+}
+
+.cookie-copy-btn.is-copied {
+  background: var(--cookie-strong);
+  border-color: var(--cookie-strong);
+  color: #fff;
+}
+
+.cookie-helper-hint {
+  margin: 0;
+  font-size: 12px;
+  color: var(--cookie-text);
+  word-break: keep-all;
+}
+
+.cookie-question { font-size: 12px; color: var(--cookie-text); }
+
+.cookie-question-summary {
+  cursor: pointer;
+  font-weight: 700;
+  padding: 2px 0;
+}
+
+.cookie-question-text {
+  margin: 6px 0 0;
+  padding: 8px 10px;
+  background: rgba(255, 255, 255, 0.78);
+  border: 1px solid var(--cookie-border);
+  border-radius: 10px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.45;
+  max-height: 180px;
+  overflow-y: auto;
+}
+
+.cookie-reply-input {
+  width: 100%;
+  min-width: 0;
+  background: #fff;
+  border: 1px solid var(--cookie-border);
+  border-radius: 12px;
+  padding: 9px 10px;
+  resize: vertical;
+  min-height: 74px;
+  max-height: 200px;
+  font-size: 14px;
+}
+
+.cookie-reply-input:focus {
+  border-color: var(--cookie-strong);
+  box-shadow: 0 0 0 3px rgba(232, 120, 30, 0.16);
+}
+
+.cookie-reply-input:disabled { background: #FFF8F0; opacity: 0.8; }
+
+.cookie-error {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--danger);
+  word-break: keep-all;
+}
+
+.cookie-helper-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.btn-cookie-send {
+  border: 0;
+  border-radius: 12px;
+  background: var(--cookie-strong);
+  color: #fff;
+  font-weight: 700;
+  padding: 9px 14px;
+  font-size: 13px;
+  line-height: 1.2;
+  flex: 0 1 auto;
+  max-width: 100%;
+}
+
+.btn-cookie-send:disabled { opacity: 0.55; cursor: default; }
+
 /* ---------- 모바일 390px ---------- */
 @media (max-width: 420px) {
   body { font-size: 14px; }
@@ -702,4 +833,9 @@ textarea:focus {
   .chat-hint { font-size: 11.5px; }
   .mode-btn { padding: 6px 10px; }
   .turns-row .pill, .target-row .pill { padding: 6px 10px; }
+  .cookie-helper-row { margin-left: 38px; max-width: calc(100% - 38px); }
+  .cookie-helper { padding: 9px 10px; }
+  .cookie-helper-hint { font-size: 11.5px; }
+  .cookie-reply-input { font-size: 13.5px; }
+  .cookie-helper-foot .btn-cookie-send { flex: 1 1 auto; }
 }

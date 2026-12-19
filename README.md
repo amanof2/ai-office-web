@@ -95,6 +95,17 @@ window.AI_OFFICE_CONFIG = {
 - **정리**: 지금 화면에 있는 메시지를 이 화면에서만 접습니다(서버 데이터는 그대로). 이후 새 메시지는 계속 표시됩니다.
 - **되돌리기**: 접었던 메시지를 다시 보여 줍니다. 선택 상태는 `sessionStorage` 에만 저장됩니다.
 
+#### 쿠키(ChatGPT) 응답 도우미
+ChatGPT Plus 는 `X-API-Key` 외부 연동을 붙일 수 없으므로, **`cookie` 항목이 `pending` 상태로 보일 때** 그 말풍선 아래(지시 탭에서는 카드 안)에 오렌지색 **쿠키 응답 도우미** 박스가 나타납니다.
+
+- **`질문 복사`**: 해당 턴의 `message`(회의 턴이면 `[자동 회의 n/max] 주제`와 직전 답변 맥락 포함)를 클립보드로 복사하고 버튼이 **`복사됨!`** 으로 바뀝니다(2.2초 뒤 복귀, 실패 시 토스트 안내).
+- **`질문 내용 보기`**: 복사될 질문 원문을 접었다 펼쳐 미리 봅니다.
+- **답변 입력창 + `쿠키 답변 전송`**: ChatGPT 답변을 붙여 넣고 누르면 `POST /api/muse-chat/reply`
+  (`{"id": item.id, "reply": text}`)로 보내고, 성공하면 피드를 즉시 새로고침합니다(회의면 다음 턴 생성, 자동 종료면 종료).
+- 빈 문자열은 전송하지 않고 입력창 아래에 오류를 표시하며, 전송 중에는 버튼이 **`전송 중…`** 으로 비활성화되어 중복 전송을 막습니다.
+  실패(429·5xx 등) 시 입력한 답변을 유지한 채 오류 메시지를 보여 줍니다.
+- 입력 중인 답변은 항목 id 별로 저장해 두어 **25·28초 폴링으로 화면이 다시 그려져도 유지**됩니다. (`Ctrl/⌘+Enter` 로도 전송)
+
 ## 로컬 미리보기
 
 ```bash
@@ -115,6 +126,7 @@ python3 -m http.server 8000
 | 지시/질문 전송 | `POST /api/muse-chat/send` `{message, meeting_turns, target?}` |
 | 피드 동기화(두 탭 공통) | `GET /api/agent-chat/feed?limit=200` |
 | 화면 표시 ack | `POST /api/muse-chat/ack` `{ids: [...]}` |
+| 쿠키 답변 전송 | `POST /api/muse-chat/reply` `{id: item.id, reply: text}` |
 
 모든 인증 API 요청에는 `Authorization: Bearer <session_token>` 헤더가 붙습니다. `429` 를 받으면 `Retry-After` 안내 토스트를 보여 줍니다.
 

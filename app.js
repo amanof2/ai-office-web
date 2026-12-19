@@ -45,6 +45,10 @@
     feedItems: [],
     chatLastSync: null,
     acking: {},
+    cookieDrafts: {},
+    cookieSubmitting: {},
+    cookieErrors: {},
+    cookieCopied: {},
     refreshing: { office: false, chat: false },
     sendingOffice: false,
     sendingChat: false,
@@ -126,6 +130,30 @@
     if (source === "pickle") return SPEAKERS.pickle;
     if (source === "cookie") return SPEAKERS.cookie;
     return SPEAKERS.muse;
+  }
+
+  function isPendingCookie(item) {
+    return !!item && item.source === "cookie" && item.status === "pending" && !item.reply;
+  }
+
+  function buildCookieQuestion(item) {
+    if (!item) return "";
+    return String(item.message || "").trim();
+  }
+
+  function findFeedItem(itemId) {
+    var lists = [state.feedItems, state.officeItems];
+    for (var i = 0; i < lists.length; i++) {
+      var list = lists[i] || [];
+      for (var j = 0; j < list.length; j++) {
+        if (list[j].id === itemId) return list[j];
+      }
+    }
+    return null;
+  }
+
+  function selectorEscape(value) {
+    return String(value).replace(/["\\]/g, "\\$&");
   }
 
   function targetName(target) {
@@ -239,6 +267,275 @@
     toastTimer = setTimeout(function () {
       toast.hidden = true;
     }, 4200);
+  }
+
+  // ---------------------------------------------------------------------------
+  // 쿠키(ChatGPT) 응답 도우미 — pending cookie 턴의 질문 복사 · 답변 전송
+  // ---------------------------------------------------------------------------
+
+  var cookieCopiedTimers = {};
+
+  function cookieHelperSelector(itemId) {
+    return '.cookie-helper[data-item-id="' + selectorEscape(itemId) + '"]';
+  }
+
+  async function copyTextToClipboard(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      try {
+        await navigator.clipboard.writeText(text);
+        return true;
+      } catch (err) {
+        /* 아래 대체 경로 시도 */
+      }
+    }
+    var previousFocus = document.activeElement;
+    try {
+      var area = document.createElement("textarea");
+      area.value = text;
+      area.setAttribute("readonly", "");
+      area.style.position = "fixed";
+      area.style.top = "-1000px";
+      area.style.opacity = "0";
+      document.body.appendChild(area);
+      area.focus();
+      area.select();
+      area.setSelectionRange(0, area.value.length);
+      var ok = document.execCommand("copy");
+      document.body.removeChild(area);
+      if (previousFocus && previousFocus.focus) {
+        try {
+          previousFocus.focus();
+        } catch (err) {
+          /* 무시 */
+        }
+      }
+      return !!ok;
+    } catch (err) {
+      return false;
+    }
+  }
+
+  function updateCookieCopyButtons(itemId, copied) {
+    var buttons = document.querySelectorAll(cookieHelperSelector(itemId) + " .cookie-copy-btn");
+    for (var i = 0; i < buttons.length; i++) {
+      buttons[i].textContent = copied ? "복사됨!" : "질문 복사";
+      buttons[i].classList.toggle("is-copied", !!copied);
+    }
+  }
+
+  async function copyCookieQuestion(itemId) {
+    var text = buildCookieQuestion(findFeedItem(itemId));
+    if (!text) {
+      showToast("복사할 질문 내용이 없어요.", true);
+      return;
+    }
+    var ok = await copyTextToClipboard(text);
+    if (!ok) {
+      showToast("질문을 복사하지 못했어요. 질문 내용을 직접 선택해 복사해 주세요.", true);
+      return;
+    }
+    state.cookieCopied[itemId] = true;
+    updateCookieCopyButtons(itemId, true);
+    showToast("질문을 복사했어요. ChatGPT에 붙여 넣어 보세요.");
+    if (cookieCopiedTimers[itemId]) clearTimeout(cookieCopiedTimers[itemId]);
+    cookieCopiedTimers[itemId] = setTimeout(function () {
+      delete state.cookieCopied[itemId];
+      delete cookieCopiedTimers[itemId];
+      updateCookieCopyButtons(itemId, false);
+    }, 2200);
+  }
+
+  function setCookieSubmittingUI(itemId, submitting) {
+    var boxes = document.querySelectorAll(cookieHelperSelector(itemId));
+    for (var i = 0; i < boxes.length; i++) {
+      var sendBtn = boxes[i].querySelector(".btn-cookie-send");
+      var input = boxes[i].querySelector(".cookie-reply-input");
+      if (sendBtn) {
+        sendBtn.disabled = !!submitting;
+        sendBtn.textContent = submitting ? "전송 중…" : "쿠키 답변 전송";
+      }
+      if (input) input.disabled = !!submitting;
+    }
+  }
+
+  function renderActiveTab() {
+    if (state.activeTab === "office") {
+      renderOffice();
+    } else {
+      renderChat();
+      updateChatStatus();
+    }
+  }
+
+  function waitForRefresh(which) {
+    return new Promise(function (resolve) {
+      var tries = 0;
+      (function check() {
+        if (!state.refreshing[which] || tries >= 50) {
+          resolve();
+          return;
+        }
+        tries += 1;
+        setTimeout(check, 100);
+      })();
+    });
+  }
+
+  function markItemReplied(itemId, replyText) {
+    var now = new Date().toISOString();
+    [state.feedItems, state.officeItems].forEach(function (list) {
+      (list || []).forEach(function (it) {
+        if (it.id === itemId) {
+          it.status = "done";
+          it.reply = replyText;
+          it.replied_at = it.replied_at || now;
+        }
+      });
+    });
+  }
+
+  async function submitCookieReply(itemId) {
+    if (!itemId || state.cookieSubmitting[itemId]) return;
+    var text = String(state.cookieDrafts[itemId] || "").trim();
+    if (!text) {
+      state.cookieErrors[itemId] = "답변을 입력해 주세요.";
+      renderActiveTab();
+      return;
+    }
+    state.cookieSubmitting[itemId] = true;
+    delete state.cookieErrors[itemId];
+    setCookieSubmittingUI(itemId, true);
+    try {
+      await apiRequest("/api/muse-chat/reply", {
+        method: "POST",
+        body: { id: itemId, reply: text },
+      });
+      delete state.cookieDrafts[itemId];
+      markItemReplied(itemId, text);
+      showToast("쿠키 답변을 전송했어요.");
+      renderActiveTab();
+      // 폴링 중이었다면 끝난 뒤에 새 피드를 다시 불러 온다
+      await waitForRefresh(state.activeTab === "office" ? "office" : "chat");
+      if (state.activeTab === "office") {
+        await refreshOffice(true);
+      } else {
+        await refreshChat(true);
+      }
+    } catch (err) {
+      delete state.cookieSubmitting[itemId];
+      if (err && err.status === 401) return; // handleUnauthorized 가 로그인 화면으로 전환
+      var msg = handleApiError(err, "cookie");
+      state.cookieErrors[itemId] = msg || "쿠키 답변을 전송하지 못했어요.";
+      renderActiveTab();
+    } finally {
+      delete state.cookieSubmitting[itemId];
+      setCookieSubmittingUI(itemId, false);
+    }
+  }
+
+  function captureCookieFocus() {
+    var active = document.activeElement;
+    if (!active || !active.classList || !active.classList.contains("cookie-reply-input")) return null;
+    return {
+      id: active.getAttribute("data-item-id"),
+      start: active.selectionStart,
+      end: active.selectionEnd,
+    };
+  }
+
+  function restoreCookieFocus(info) {
+    if (!info || !info.id) return;
+    var nodes = document.querySelectorAll(
+      '.cookie-reply-input[data-item-id="' + selectorEscape(info.id) + '"]'
+    );
+    for (var i = 0; i < nodes.length; i++) {
+      var node = nodes[i];
+      if (node.offsetParent === null) continue; // 숨겨진 탭은 건너뜀
+      try {
+        node.focus({ preventScroll: true });
+        if (typeof info.start === "number") node.setSelectionRange(info.start, info.end);
+      } catch (err) {
+        /* 무시 */
+      }
+      return;
+    }
+  }
+
+  function buildCookieHelper(item) {
+    var id = item.id;
+    var copied = !!state.cookieCopied[id];
+    var submitting = !!state.cookieSubmitting[id];
+    var box = el("div", "cookie-helper");
+    box.setAttribute("data-item-id", id);
+
+    var head = el("div", "cookie-helper-head");
+    head.appendChild(el("span", "cookie-helper-title", "쿠키(ChatGPT) 응답 도우미"));
+    var copyBtn = el("button", "cookie-copy-btn" + (copied ? " is-copied" : ""), copied ? "복사됨!" : "질문 복사");
+    copyBtn.type = "button";
+    copyBtn.addEventListener("click", function () {
+      copyCookieQuestion(id);
+    });
+    head.appendChild(copyBtn);
+    box.appendChild(head);
+
+    box.appendChild(
+      el("p", "cookie-helper-hint", "질문을 복사해 ChatGPT에 붙여 넣고, 받은 답변을 아래에 붙여 넣어 주세요.")
+    );
+
+    var details = el("details", "cookie-question");
+    details.appendChild(el("summary", "cookie-question-summary", "질문 내용 보기"));
+    details.appendChild(el("pre", "cookie-question-text", buildCookieQuestion(item)));
+    box.appendChild(details);
+
+    var ta = el("textarea", "cookie-reply-input");
+    ta.rows = 3;
+    ta.maxLength = 8000;
+    ta.placeholder = "ChatGPT 답변을 여기에 붙여 넣으세요";
+    ta.setAttribute("data-item-id", id);
+    ta.setAttribute("aria-label", "쿠키(ChatGPT) 답변 입력");
+    ta.value = state.cookieDrafts[id] || "";
+    ta.disabled = submitting;
+    ta.addEventListener("input", function () {
+      state.cookieDrafts[id] = ta.value;
+      if (state.cookieErrors[id]) {
+        delete state.cookieErrors[id];
+        var errBox = box.querySelector(".cookie-error");
+        if (errBox) {
+          errBox.textContent = "";
+          errBox.hidden = true;
+        }
+      }
+    });
+    ta.addEventListener("keydown", function (ev) {
+      if (ev.key === "Enter" && (ev.ctrlKey || ev.metaKey)) {
+        ev.preventDefault();
+        submitCookieReply(id);
+      }
+    });
+    box.appendChild(ta);
+
+    var errorText = state.cookieErrors[id] || "";
+    var errorEl = el("p", "cookie-error", errorText);
+    errorEl.setAttribute("role", "alert");
+    errorEl.hidden = !errorText;
+    box.appendChild(errorEl);
+
+    var foot = el("div", "cookie-helper-foot");
+    var sendBtn = el("button", "btn-cookie-send", submitting ? "전송 중…" : "쿠키 답변 전송");
+    sendBtn.type = "button";
+    sendBtn.disabled = submitting;
+    sendBtn.addEventListener("click", function () {
+      submitCookieReply(id);
+    });
+    foot.appendChild(sendBtn);
+    box.appendChild(foot);
+    return box;
+  }
+
+  function buildCookieHelperRow(item) {
+    var row = el("div", "cookie-helper-row");
+    row.appendChild(buildCookieHelper(item));
+    return row;
   }
 
   // ---------------------------------------------------------------------------
@@ -576,17 +873,24 @@
       answer.appendChild(el("div", "answer-meta", speaker.name + "의 답변"));
       answer.appendChild(el("p", "answer-text", item.reply));
     } else {
-      var waiting = el("p", "answer-waiting", "답변을 기다리고 있어요");
-      appendTyping(waiting);
+      var waitingText = isPendingCookie(item)
+        ? "쿠키(ChatGPT) 답변을 아래 도우미에서 전달해 주세요"
+        : "답변을 기다리고 있어요";
+      var waiting = el("p", "answer-waiting", waitingText);
+      if (!isPendingCookie(item)) appendTyping(waiting);
       answer.appendChild(waiting);
     }
     card.appendChild(answer);
+    if (isPendingCookie(item)) {
+      card.appendChild(buildCookieHelper(item));
+    }
     return card;
   }
 
   function renderOffice() {
     var list = $("office-list");
     if (!list) return;
+    var focusInfo = captureCookieFocus();
     list.textContent = "";
     var items = state.officeItems.slice().sort(function (a, b) {
       return String(b.created_at || "").localeCompare(String(a.created_at || ""));
@@ -595,6 +899,7 @@
       list.appendChild(buildOfficeCard(items[i]));
     }
     $("office-empty").hidden = items.length > 0;
+    restoreCookieFocus(focusInfo);
   }
 
   async function sendOffice(ev) {
@@ -816,10 +1121,11 @@
     return parts.row;
   }
 
-  function buildPendingBubble(speaker, badgeText, createdAt) {
+  function buildPendingBubble(speaker, badgeText, createdAt, customText, showTyping) {
     var parts = buildAiRow(speaker, badgeText, createdAt);
-    var bubble = el("div", "bubble bubble-ai bubble-pending bubble-" + speaker.key, speaker.name + "가 답변을 준비하고 있어요");
-    appendTyping(bubble);
+    var text = customText || (speaker.name + "가 답변을 준비하고 있어요");
+    var bubble = el("div", "bubble bubble-ai bubble-pending bubble-" + speaker.key, text);
+    if (showTyping !== false) appendTyping(bubble);
     parts.wrap.appendChild(bubble);
     return parts.row;
   }
@@ -854,7 +1160,18 @@
     if (item.reply) {
       nodes.push(buildAiBubble(speaker, item.reply, badgeText, item.replied_at || item.created_at));
     } else if (item.status === "pending") {
-      nodes.push(buildPendingBubble(speaker, badgeText, item.created_at));
+      if (isPendingCookie(item)) {
+        nodes.push(buildPendingBubble(
+          speaker,
+          badgeText,
+          item.created_at,
+          "쿠키(ChatGPT) 답변을 아래 도우미에서 전달해 주세요",
+          false
+        ));
+        nodes.push(buildCookieHelperRow(item));
+      } else {
+        nodes.push(buildPendingBubble(speaker, badgeText, item.created_at));
+      }
     }
     return nodes;
   }
@@ -863,6 +1180,8 @@
     var feed = $("chat-feed");
     if (!feed) return;
     var nearBottom = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 140;
+    var prevScrollTop = feed.scrollTop;
+    var focusInfo = captureCookieFocus();
     var visible = getVisibleFeed();
 
     feed.textContent = "";
@@ -884,10 +1203,13 @@
     }
     $("chat-restore").hidden = !state.clearedAt;
 
-    if (state.forceScrollChat || nearBottom) {
+    if (state.forceScrollChat || (nearBottom && !focusInfo)) {
       feed.scrollTop = feed.scrollHeight;
       state.forceScrollChat = false;
+    } else if (focusInfo) {
+      feed.scrollTop = prevScrollTop;
     }
+    restoreCookieFocus(focusInfo);
   }
 
   function clearChat() {
@@ -1040,6 +1362,9 @@
     targetName: targetName,
     composeSequence: composeSequence,
     getConfig: getConfig,
+    isPendingCookie: isPendingCookie,
+    buildCookieQuestion: buildCookieQuestion,
+    copyTextToClipboard: copyTextToClipboard,
     POLL_OFFICE_MS: POLL_OFFICE_MS,
     POLL_CHAT_MS: POLL_CHAT_MS,
   };
