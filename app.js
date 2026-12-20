@@ -8,9 +8,12 @@
 
   var POLL_OFFICE_MS = 25000;
   var POLL_CHAT_MS = 28000;
+  var HEALTH_REFRESH_MS = 60000;
   var FEED_LIMIT = 200;
   var VALID_TURNS = [4, 6, 8];
   var VALID_TARGETS = ["web", "pickle", "cookie", "gemini"];
+  // 기본 자동 회의 순환: 피클 ↔ 제미나이 (/health.meeting_speakers 가 오면 그 값을 우선)
+  var DEFAULT_MEETING_SPEAKERS = ["pickle", "gemini"];
   var GIS_SCRIPT_URL = "https://accounts.google.com/gsi/client";
 
   var STORAGE = {
@@ -45,6 +48,9 @@
     officeLastSync: null,
     feedItems: [],
     chatLastSync: null,
+    health: null,
+    healthAt: 0,
+    meetingSpeakers: DEFAULT_MEETING_SPEAKERS.slice(),
     acking: {},
     manualDrafts: {},
     manualSubmitting: {},
@@ -134,9 +140,17 @@
     return SPEAKERS.muse;
   }
 
-  // 수동 중계 AI (쿠키·제미나이): API 키 직접 연동 대신 질문 복사 → 답변 붙여넣기 도우미를 쓴다.
+  // /health.gemini_auto_enabled 가 true 면 서버가 제미나이 차례를 자동으로 답한다.
+  function isGeminiAutoEnabled() {
+    return !!(state.health && state.health.gemini_auto_enabled === true);
+  }
+
+  // 수동 중계 AI (쿠키, 그리고 자동 응답이 꺼져 있을 때의 제미나이):
+  // API 키 직접 연동 대신 질문 복사 → 답변 붙여넣기 도우미를 쓴다.
   function isManualSource(source) {
-    return source === "cookie" || source === "gemini";
+    if (source === "cookie") return true;
+    if (source === "gemini") return !isGeminiAutoEnabled();
+    return false;
   }
 
   function isPendingCookie(item) {
@@ -147,8 +161,12 @@
     return !!item && item.source === "gemini" && item.status === "pending" && !item.reply;
   }
 
+  function isPendingGeminiAuto(item) {
+    return isPendingGemini(item) && isGeminiAutoEnabled();
+  }
+
   function isPendingManual(item) {
-    return isPendingCookie(item) || isPendingGemini(item);
+    return isPendingCookie(item) || (isPendingGemini(item) && !isGeminiAutoEnabled());
   }
 
   function manualSpeakerFor(item) {
@@ -771,6 +789,59 @@
     if (tab === "office" || tab === "chat") state.activeTab = tab;
   }
 
+  function applyHealthBadges() {
+    var ids = ["office-auto-badge", "chat-auto-badge"];
+    for (var i = 0; i < ids.length; i++) {
+      var badge = $(ids[i]);
+      if (!badge) continue;
+      if (!state.health) {
+        badge.hidden = true;
+        badge.textContent = "";
+        continue;
+      }
+      var on = isGeminiAutoEnabled();
+      badge.hidden = false;
+      badge.textContent = on ? "제미나이 자동 응답 ON" : "수동 도우미";
+      badge.classList.toggle("is-on", on);
+      badge.classList.toggle("is-off", !on);
+      badge.title = on
+        ? "서버가 Gemini API 로 제미나이 답변을 자동으로 받아요"
+        : "제미나이 답변은 응답 도우미에서 직접 전달해요";
+    }
+  }
+
+  function applyMeetingSpeakers(data) {
+    var raw = data && Array.isArray(data.meeting_speakers) ? data.meeting_speakers : null;
+    var cleaned = [];
+    if (raw) {
+      for (var i = 0; i < raw.length; i++) {
+        var s = String(raw[i] || "").trim();
+        if (s && cleaned.indexOf(s) < 0) cleaned.push(s);
+      }
+    }
+    state.meetingSpeakers = cleaned.length >= 2 ? cleaned : DEFAULT_MEETING_SPEAKERS.slice();
+  }
+
+  async function refreshHealth() {
+    try {
+      var data = await apiRequest("/health");
+      state.health = data || null;
+      state.healthAt = Date.now();
+      applyMeetingSpeakers(data);
+    } catch (err) {
+      // /health 는 배지·안내 문구용이라 실패해도 앱 화면을 막지 않는다
+      state.healthAt = Date.now();
+    }
+    applyHealthBadges();
+    if (state.activeTab === "chat") applyComposerUI();
+  }
+
+  function maybeRefreshHealth() {
+    if (!state.health || Date.now() - state.healthAt > HEALTH_REFRESH_MS) {
+      refreshHealth();
+    }
+  }
+
   function enterApp() {
     state.loggingOut = false;
     $("signin-screen").hidden = true;
@@ -779,6 +850,7 @@
     applyOfficePrefsUI();
     applyComposerUI();
     applyTabUI();
+    refreshHealth();
     startPolling();
     refreshActive(true);
   }
@@ -845,6 +917,7 @@
     if (!isLoggedIn()) return;
     if (state.refreshing.office) return;
     state.refreshing.office = true;
+    maybeRefreshHealth();
     try {
       var data = await apiRequest("/api/agent-chat/feed?limit=" + FEED_LIMIT);
       var items = (data && data.items) || [];
@@ -927,9 +1000,12 @@
       answer.appendChild(el("p", "answer-text", item.reply));
     } else {
       var pendingManual = isPendingManual(item);
-      var waitingText = pendingManual
-        ? speaker.name + " 답변을 아래 도우미에서 전달해 주세요"
-        : "답변을 기다리고 있어요";
+      var waitingText = "답변을 기다리고 있어요";
+      if (pendingManual) {
+        waitingText = speaker.name + " 답변을 아래 도우미에서 전달해 주세요";
+      } else if (isPendingGeminiAuto(item)) {
+        waitingText = speaker.name + "가 자동으로 답변을 준비하고 있어요";
+      }
       var waiting = el("p", "answer-waiting", waitingText);
       if (!pendingManual) appendTyping(waiting);
       answer.appendChild(waiting);
@@ -1017,19 +1093,39 @@
   }
 
   function composeSequence(n) {
-    // 4자 순환: 메타 뮤즈 → 피클AI → 쿠키(ChatGPT) → 제미나이(Gemini) → 메타 뮤즈 …
-    var cycle = [SPEAKERS.muse.name, SPEAKERS.pickle.name, SPEAKERS.cookie.name, SPEAKERS.gemini.name];
+    // 기본 순환: 피클AI → 제미나이(Gemini) → … (/health.meeting_speakers 값을 우선 사용)
+    var speakers = (state.meetingSpeakers && state.meetingSpeakers.length >= 2)
+      ? state.meetingSpeakers
+      : DEFAULT_MEETING_SPEAKERS;
     var names = [];
-    for (var i = 0; i < n; i++) names.push(cycle[i % cycle.length]);
+    for (var i = 0; i < n; i++) {
+      names.push(speakerForSourceName(speakers[i % speakers.length]).name);
+    }
     return names.join(" → ");
+  }
+
+  function speakerForSourceName(source) {
+    if (source === "pickle") return SPEAKERS.pickle;
+    if (source === "cookie") return SPEAKERS.cookie;
+    if (source === "gemini") return SPEAKERS.gemini;
+    return SPEAKERS.muse;
   }
 
   function composerCopy() {
     if (state.chatMode === "meeting") {
       var n = state.chatTurns;
+      var firstSpeaker = speakerForSourceName(
+        (state.meetingSpeakers && state.meetingSpeakers[0]) || DEFAULT_MEETING_SPEAKERS[0]
+      ).name;
+      var geminiNote = "";
+      if (state.health) {
+        geminiNote = isGeminiAutoEnabled()
+          ? " 제미나이(Gemini)는 서버가 자동으로 답해요."
+          : " 제미나이(Gemini) 차례는 수동 도우미로 답해요.";
+      }
       return {
-        placeholder: n + "턴 회의 주제를 적어 주세요 (메타 뮤즈가 먼저 시작해요)",
-        hint: n + "턴 자동 회의 · " + composeSequence(n) + " 순서로 이어서 답해요. 회의 중에는 새 안건을 만들지 않아요.",
+        placeholder: n + "턴 회의 주제를 적어 주세요 (" + firstSpeaker + "가 먼저 시작해요)",
+        hint: n + "턴 자동 회의 · " + composeSequence(n) + " 순서로 이어서 답해요. 회의 중에는 새 안건을 만들지 않아요." + geminiNote,
       };
     }
     var name = targetName(state.chatTarget);
@@ -1094,6 +1190,7 @@
     if (!isLoggedIn()) return;
     if (state.refreshing.chat) return;
     state.refreshing.chat = true;
+    maybeRefreshHealth();
     try {
       var data = await apiRequest("/api/agent-chat/feed?limit=" + FEED_LIMIT);
       state.feedItems = (data && data.items) || [];
@@ -1223,6 +1320,13 @@
           false
         ));
         nodes.push(buildManualHelperRow(item));
+      } else if (isPendingGeminiAuto(item)) {
+        nodes.push(buildPendingBubble(
+          speaker,
+          badgeText,
+          item.created_at,
+          speaker.name + "가 자동으로 답변을 준비하고 있어요"
+        ));
       } else {
         nodes.push(buildPendingBubble(speaker, badgeText, item.created_at));
       }
@@ -1416,8 +1520,12 @@
     targetName: targetName,
     composeSequence: composeSequence,
     getConfig: getConfig,
+    getHealth: function () { return state.health; },
+    isGeminiAutoEnabled: isGeminiAutoEnabled,
+    getMeetingSpeakers: function () { return state.meetingSpeakers.slice(); },
     isPendingCookie: isPendingCookie,
     isPendingGemini: isPendingGemini,
+    isPendingGeminiAuto: isPendingGeminiAuto,
     isPendingManual: isPendingManual,
     isManualSource: isManualSource,
     buildCookieQuestion: buildCookieQuestion,
