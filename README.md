@@ -1,7 +1,7 @@
 # ai-office-web — AI 비서실 웹 대시보드 (Public · GitHub Pages)
 
-피클AI · 제미나이(Gemini)가 자동 회의로 답하고, 메타 뮤즈 · 쿠키(ChatGPT)는 필요할 때 1회 질문으로 부르는 **정적 웹 대시보드**입니다.
-기본 자동 회의는 **피클 ↔ 제미나이** 순환이며, 서버(`ai-office-relay`)가 `GEMINI_API_KEY` 로 제미나이 차례를 자동 응답합니다.
+피클AI · 제미나이(Gemini) · Groq(초고속) · OpenRouter(무료)가 자동 회의로 답하고, 메타 뮤즈 · 쿠키(ChatGPT)는 필요할 때 1회 질문으로 부르는 **정적 웹 대시보드**입니다.
+자동 회의 순환의 기본값은 **피클 ↔ 제미나이**이고, 서버(`ai-office-relay`)의 `AUTO_MEETING_SPEAKERS=pickle,gemini,groq,openrouter` 설정 시 **4자 순환(피클AI → 제미나이 → Groq → OpenRouter)** 으로 자동 응답합니다.
 `GROQ_API_KEY` · `OPENROUTER_API_KEY` 가 있으면 **Groq(초고속)** · **OpenRouter(무료)** 도 1회 질문 대상·회의 순환 발화자로 쓸 수 있고, 서버가 자동 응답합니다.
 빌드 도구 없이 `index.html` · `app.js` · `styles.css` · `config.js` 만으로 동작하며 GitHub Pages 에 그대로 올리면 됩니다.
 
@@ -114,7 +114,7 @@ window.AI_OFFICE_CONFIG = {
   - 기본 순환(피클 ↔ 제미나이): 4턴 `4턴 회의 주제를 적어 주세요 (피클AI가 먼저 시작해요)` /
     `4턴 자동 회의 · 피클AI → 제미나이(Gemini) → 피클AI → 제미나이(Gemini) 순서로 이어서 답해요. 회의 중에는 새 안건을 만들지 않아요.`
   - 자동 응답이 켜져 있으면 ` 제미나이(Gemini)는 서버가 자동으로 답해요.`, 꺼져 있으면 ` 제미나이(Gemini) 차례는 수동 도우미로 답해요.` 가 붙습니다.
-  - 발화자는 `/health.meeting_speakers` 값을 따릅니다(기본 `pickle → gemini` 2자 순환, 4턴=2바퀴).
+  - 발화자는 `/health.meeting_speakers` 값을 따릅니다(서버 기본 `pickle → gemini` 2자 순환, `AUTO_MEETING_SPEAKERS=pickle,gemini,groq,openrouter` 설정 시 4자 순환 — 4턴=1바퀴).
 - 1회 질문 모드에서는 대상 알약(메타 뮤즈 / 피클AI / 쿠키(ChatGPT) / 제미나이(Gemini) / Groq(초고속) / OpenRouter(무료))으로 `target`(`web` / `pickle` / `cookie` / `gemini` / `groq` / `openrouter`)을 고릅니다.
   자동 회의의 첫 턴은 항상 서버 순환의 첫 발화자(`pickle`, 기본)라 대상 선택이 숨겨집니다.
 
