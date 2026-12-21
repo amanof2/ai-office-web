@@ -2,17 +2,18 @@
 
 피클AI · 제미나이(Gemini)가 자동 회의로 답하고, 메타 뮤즈 · 쿠키(ChatGPT)는 필요할 때 1회 질문으로 부르는 **정적 웹 대시보드**입니다.
 기본 자동 회의는 **피클 ↔ 제미나이** 순환이며, 서버(`ai-office-relay`)가 `GEMINI_API_KEY` 로 제미나이 차례를 자동 응답합니다.
+`GROQ_API_KEY` · `OPENROUTER_API_KEY` 가 있으면 **Groq(초고속)** · **OpenRouter(무료)** 도 1회 질문 대상·회의 순환 발화자로 쓸 수 있고, 서버가 자동 응답합니다.
 빌드 도구 없이 `index.html` · `app.js` · `styles.css` · `config.js` 만으로 동작하며 GitHub Pages 에 그대로 올리면 됩니다.
 
 > 🔒 **프런트엔드에는 비밀값이 없습니다.** `config.js` 에는 공개값인 `GOOGLE_CLIENT_ID` 와 `RELAY_BASE_URL` 만 들어 있습니다.
-> `RELAY_SHARED_KEY` · `SESSION_SECRET` · `GEMINI_API_KEY` 등은 절대 이 저장소(공개)에 넣지 마세요.
+> `RELAY_SHARED_KEY` · `SESSION_SECRET` · `GEMINI_API_KEY` · `GROQ_API_KEY` · `OPENROUTER_API_KEY` 등은 절대 이 저장소(공개)에 넣지 마세요.
 
 ## 파일 구성
 
 | 파일 | 설명 |
 | --- | --- |
-| `index.html` | 로그인 게이트 + 두 개의 탭(비서실 지시 / 에이전트 채팅방) + 제미나이 자동 응답 배지 |
-| `styles.css` | 모바일 우선(390px 기준) 반응형 스타일, 발화자별 말풍선 색(나·뮤즈·피클·쿠키·제미나이) |
+| `index.html` | 로그인 게이트 + 두 개의 탭(비서실 지시 / 에이전트 채팅방) + 제미나이·Groq·OpenRouter 자동 응답 배지 |
+| `styles.css` | 모바일 우선(390px 기준) 반응형 스타일, 발화자별 말풍선 색(나·뮤즈·피클·쿠키·제미나이·Groq·OpenRouter) |
 | `app.js` | GIS 로그인, 세션 토큰(sessionStorage), API 호출/폴링, `/health` 배지·회의 순환 안내, 말풍선 렌더링 |
 | `config.js` | 배포 후 바꿔 넣는 공개 설정 2개(플레이스홀더) |
 | `README.md` | 이 문서 |
@@ -39,6 +40,8 @@ window.AI_OFFICE_CONFIG = {
    - `ALLOWED_ORIGINS` = `https://<GitHub 사용자명>.github.io` (로컬도 쓰면 `,http://localhost:8000` 추가)
    - `ALLOWED_EMAILS` = 로그인할 Google 이메일
    - `GEMINI_API_KEY` = (선택) Google AI Studio 무료 키 — 넣으면 제미나이 자동 응답 ON
+   - `GROQ_API_KEY` = (선택) Groq 무료 키 — 넣으면 Groq(초고속) 자동 응답 ON
+   - `OPENROUTER_API_KEY` = (선택) OpenRouter 무료 키 — 넣으면 OpenRouter(무료) 자동 응답 ON
 6. Google Cloud Console → **OAuth 클라이언트 ID(웹 애플리케이션)** → **승인된 JavaScript 원본**에
    `https://<GitHub 사용자명>.github.io` (경로 없이 출처만) 추가. 로컬 테스트용 `http://localhost:8000` 도 추가 가능.
    (승인된 리디렉션 URI 는 필요 없습니다 — Google Identity Services 버튼 로그인은 리디렉션을 쓰지 않습니다.)
@@ -57,23 +60,27 @@ window.AI_OFFICE_CONFIG = {
 - 허용 목록(`ALLOWED_EMAILS`)에 없는 계정은 403 안내를 보여 줍니다.
 - 로그아웃 버튼은 세션 토큰을 지우고 Google 자동 선택을 끕니다.
 
-## 제미나이 자동 응답 배지 (`/health`)
+## 자동 응답 배지 (`/health`)
 
 로그인 후 진입할 때와 폴링 중(1분에 한 번) `GET /health` 를 읽어 두 탭(비서실 지시 · 에이전트 채팅방)의 동기화 줄에 배지를 표시합니다.
 
-| `/health.gemini_auto_enabled` | 배지 | 의미 |
+| `/health.*_auto_enabled` | 배지 | 의미 |
 | --- | --- | --- |
-| `true` | **제미나이 자동 응답 ON** (인디고 `.auto-badge.is-on`) | 서버가 `source == "gemini"` 항목을 Gemini API 로 즉시 자동 답변. 대기 중에는 "자동으로 답변을 준비하고 있어요" 로 표시하고 수동 도우미를 띄우지 않습니다 |
-| `false` | **수동 도우미** (회색 `.auto-badge.is-off`) | 키 미설정. 기존처럼 제미나이 대기 항목에 질문 복사 → 답변 전송 도우미가 나타납니다 |
+| `gemini_auto_enabled: true` | **제미나이 자동 응답 ON** (인디고 `.auto-badge.is-on`) | 서버가 `source == "gemini"` 항목을 Gemini API 로 즉시 자동 답변. 대기 중에는 "자동으로 답변을 준비하고 있어요" 로 표시하고 수동 도우미를 띄우지 않습니다 |
+| `gemini_auto_enabled: false` | **수동 도우미** (회색 `.auto-badge.is-off`) | 키 미설정. 기존처럼 제미나이 대기 항목에 질문 복사 → 답변 전송 도우미가 나타납니다 |
+| `groq_auto_enabled: true` | **Groq 자동 응답 ON** (코랄 `.badge-groq`) | 서버가 `source == "groq"` 항목을 Groq API 로 즉시 자동 답변 |
+| `groq_auto_enabled: false` | **Groq 수동 도우미** (회색) | 키 미설정. Groq 대기 항목에 `Groq(초고속) 응답 도우미` 박스가 나타납니다 |
+| `openrouter_auto_enabled: true` | **OpenRouter 자동 응답 ON** (틸 `.badge-openrouter`) | 서버가 `source == "openrouter"` 항목을 OpenRouter 무료 모델로 즉시 자동 답변 |
+| `openrouter_auto_enabled: false` | **OpenRouter 수동 도우미** (회색) | 키 미설정. OpenRouter 대기 항목에 `OpenRouter(무료) 응답 도우미` 박스가 나타납니다 |
 
 `/health.meeting_speakers`(기본 `["pickle", "gemini"]`)도 읽어 회의 순서 안내와 placeholder 를 서버 설정에 맞게 바꿉니다.
-`/health` 요청이 실패해도 배지만 숨기고 앱 화면은 정상 동작합니다.
+`/health` 요청이 실패하면 배지만 숨기고 앱 화면은 정상 동작합니다.
 
 ## 화면 구성
 
 ### 탭 1 · 비서실 지시
-- **대상 선택**(메타 뮤즈 / 피클AI / 쿠키(ChatGPT) / 제미나이(Gemini)) → **1회 질문** 전송(`meeting_turns: 1`, `target: web|pickle|cookie|gemini`).
-  `target=gemini` 는 자동 응답이 켜져 있으면 서버가 즉시 답합니다.
+- **대상 선택**(메타 뮤즈 / 피클AI / 쿠키(ChatGPT) / 제미나이(Gemini) / Groq(초고속) / OpenRouter(무료)) → **1회 질문** 전송(`meeting_turns: 1`, `target: web|pickle|cookie|gemini|groq|openrouter`).
+  `target=gemini/groq/openrouter` 는 해당 키가 설정돼 있으면 서버가 즉시 답합니다.
 - **25초마다** 새 답변을 폴링합니다(탭이 보일 때만). "지금 확인" 버튼으로 즉시 확인 가능.
 - 답변 카드가 화면에 표시되면 **즉시 `POST /api/muse-chat/ack`** 로 확인 처리하고 "확인됨" 칩을 붙입니다.
   (대기 중인 항목은 아직 답변을 못 봤으므로 ack 하지 않습니다.)
@@ -89,6 +96,8 @@ window.AI_OFFICE_CONFIG = {
 | 피클AI (`source: pickle`) | 왼쪽 · 민트 | "피" | `.bubble-pickle` |
 | 쿠키(ChatGPT) (`source: cookie`) | 왼쪽 · 오렌지 `#FFE9D2` | "쿠" | `.bubble-cookie` |
 | 제미나이(Gemini) (`source: gemini`) | 왼쪽 · 연인디고 `#E3E9FF` | "제" | `.bubble-gemini` |
+| Groq(초고속) (`source: groq`) | 왼쪽 · 연코랄 `#FFE7E0` | "G" | `.bubble-groq` |
+| OpenRouter(무료) (`source: openrouter`) | 왼쪽 · 연틸 `#DDF3F0` | "O" | `.bubble-openrouter` |
 
 - 메시지 본문의 머리말 `[자동 회의 n/max] 주제: ...` 은 떼고 **주제·지시 원문만** 깔끔하게 표시합니다.
 - **2턴 이후 중계문**은 노란 말풍선 대신 가운데 한 줄 배지로 접어 표시합니다(펼치기 없음):
@@ -106,20 +115,20 @@ window.AI_OFFICE_CONFIG = {
     `4턴 자동 회의 · 피클AI → 제미나이(Gemini) → 피클AI → 제미나이(Gemini) 순서로 이어서 답해요. 회의 중에는 새 안건을 만들지 않아요.`
   - 자동 응답이 켜져 있으면 ` 제미나이(Gemini)는 서버가 자동으로 답해요.`, 꺼져 있으면 ` 제미나이(Gemini) 차례는 수동 도우미로 답해요.` 가 붙습니다.
   - 발화자는 `/health.meeting_speakers` 값을 따릅니다(기본 `pickle → gemini` 2자 순환, 4턴=2바퀴).
-- 1회 질문 모드에서는 대상 알약(메타 뮤즈 / 피클AI / 쿠키(ChatGPT) / 제미나이(Gemini))으로 `target`(`web` / `pickle` / `cookie` / `gemini`)을 고릅니다.
+- 1회 질문 모드에서는 대상 알약(메타 뮤즈 / 피클AI / 쿠키(ChatGPT) / 제미나이(Gemini) / Groq(초고속) / OpenRouter(무료))으로 `target`(`web` / `pickle` / `cookie` / `gemini` / `groq` / `openrouter`)을 고릅니다.
   자동 회의의 첫 턴은 항상 서버 순환의 첫 발화자(`pickle`, 기본)라 대상 선택이 숨겨집니다.
 
 #### 정리 · 되돌리기 (화면에서만)
 - **정리**: 지금 화면에 있는 메시지를 이 화면에서만 접습니다(서버 데이터는 그대로). 이후 새 메시지는 계속 표시됩니다.
 - **되돌리기**: 접었던 메시지를 다시 보여 줍니다. 선택 상태는 `sessionStorage` 에만 저장됩니다.
 
-#### 수동 중계 AI 응답 도우미 — 쿠키(ChatGPT) · (자동 응답 꺼짐일 때) 제미나이(Gemini)
-쿠키는 `cookie` 항목이 `pending` 상태로 보일 때, 제미나이는 `/health.gemini_auto_enabled` 가 `false` 일 때 그 말풍선 아래(지시 탭에서는 카드 안)에 **응답 도우미** 박스가 나타납니다(쿠키=오렌지색, 제미나이=인디고색 `--gemini` 계열).
-자동 응답이 켜져 있으면 제미나이 대기 항목은 수동 도우미 대신 "자동으로 답변을 준비하고 있어요" 로 표시됩니다.
+#### 수동 중계 AI 응답 도우미 — 쿠키(ChatGPT) · (자동 응답 꺼짐일 때) 제미나이(Gemini)·Groq·OpenRouter
+쿠키는 `cookie` 항목이 `pending` 상태로 보일 때, 제미나이·Groq·OpenRouter 는 `/health.gemini_auto_enabled` · `groq_auto_enabled` · `openrouter_auto_enabled` 가 각각 `false` 일 때 그 말풍선 아래(지시 탭에서는 카드 안)에 **응답 도우미** 박스가 나타납니다(쿠키=오렌지색, 제미나이=인디고색, Groq=코랄색, OpenRouter=틸색).
+자동 응답이 켜져 있으면 해당 대기 항목은 수동 도우미 대신 "자동으로 답변을 준비하고 있어요" 로 표시됩니다.
 
 - **`질문 복사`**: 해당 턴의 `message`(회의 턴이면 `[자동 회의 n/max] 주제`와 직전 답변 맥락 포함)를 클립보드로 복사하고 버튼이 **`복사됨!`** 으로 바뀝니다(2.2초 뒤 복귀, 실패 시 토스트 안내).
 - **`질문 내용 보기`**: 복사될 질문 원문을 접었다 펼쳐 미리 봅니다.
-- **답변 입력창 + `쿠키 답변 전송` / `제미나이 답변 전송`**: 각각 ChatGPT 또는 Gemini 답변을 붙여 넣고 누르면 `POST /api/muse-chat/reply`
+- **답변 입력창 + `쿠키 답변 전송` / `제미나이 답변 전송` / `Groq 답변 전송` / `OpenRouter 답변 전송`**: 각각 해당 AI 답변을 붙여 넣고 누르면 `POST /api/muse-chat/reply`
   (`{"id": item.id, "reply": text}`)로 보내고, 성공하면 피드를 즉시 새로고침합니다(회의면 다음 턴 생성, 자동 종료면 종료).
 - 빈 문자열은 전송하지 않고 입력창 아래에 오류를 표시하며, 전송 중에는 버튼이 **`전송 중…`** 으로 비활성화되어 중복 전송을 막습니다.
   실패(429·5xx 등) 시 입력한 답변을 유지한 채 오류 메시지를 보여 줍니다.
@@ -142,7 +151,7 @@ python3 -m http.server 8000
 | 화면 | 호출 |
 | --- | --- |
 | 로그인 | `POST /api/auth/google` `{credential}` → `{session_token, email, expires_in: 86400}` |
-| 상태 배지·회의 순환 | `GET /health` → `{gemini_auto_enabled, gemini_model, meeting_speakers, ...}` (1분 캐시, 인증 불필요) |
+| 상태 배지·회의 순환 | `GET /health` → `{gemini_auto_enabled, groq_auto_enabled, openrouter_auto_enabled, gemini_model, meeting_speakers, ...}` (1분 캐시, 인증 불필요) |
 | 지시/질문 전송 | `POST /api/muse-chat/send` `{message, meeting_turns, target?}` |
 | 피드 동기화(두 탭 공통) | `GET /api/agent-chat/feed?limit=200` |
 | 화면 표시 ack | `POST /api/muse-chat/ack` `{ids: [...]}` |
@@ -170,3 +179,11 @@ mock 릴레이(390×844 뷰포트, chrome-headless-shell 159)로 제미나이 �
 
 이전 단계에서 확인한 로그인 게이트(GIS mock·sessionStorage 전용·401 자동 로그아웃), 표시 즉시 ack,
 정리·되돌리기, 말풍선 색(나 `#FEE500` / 뮤즈 연보라 / 피클 민트 / 쿠키 오렌지 / 제미나이 인디고), 폴링 주기(25초/28초)는 그대로 유지됩니다.
+
+### Groq · OpenRouter 추가 (2026-12-21)
+
+- 대상 알약 6종(비서실 지시·채팅방 1회 질문 각각)과 `.auto-badge` 3종(제미나이·Groq·OpenRouter)을 추가했습니다.
+- 이 컨테이너에는 브라우저 바이너리(node·chrome-headless-shell)가 없어 헤드리스 Chrome 재실행은 못 했습니다.
+  대신 QuickJS 로 `app.js` 문법·로직(발화자 이름·아바타·`/health` 배지 3종 on/off·수동 도우미 판정·회의/1회 질문 안내 문구)을 검증하고,
+  `index.html` 태그 균형·`app.js` 가 참조하는 모든 id 존재·CSS 클래스/중괄호를 정적 검사했습니다.
+  390px 대응은 `.auto-badges` 의 `flex-wrap: wrap`, `.chat-toolbar` 의 `flex-wrap: wrap`, `.sync-row` 의 ≤420px `flex-wrap: wrap` 로 처리했습니다.

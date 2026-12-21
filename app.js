@@ -11,7 +11,7 @@
   var HEALTH_REFRESH_MS = 60000;
   var FEED_LIMIT = 200;
   var VALID_TURNS = [4, 6, 8];
-  var VALID_TARGETS = ["web", "pickle", "cookie", "gemini"];
+  var VALID_TARGETS = ["web", "pickle", "cookie", "gemini", "groq", "openrouter"];
   // 기본 자동 회의 순환: 피클 ↔ 제미나이 (/health.meeting_speakers 가 오면 그 값을 우선)
   var DEFAULT_MEETING_SPEAKERS = ["pickle", "gemini"];
   var GIS_SCRIPT_URL = "https://accounts.google.com/gsi/client";
@@ -35,6 +35,8 @@
     muse: { key: "muse", name: "메타 뮤즈", avatar: "뮤" },
     cookie: { key: "cookie", name: "쿠키(ChatGPT)", avatar: "쿠" },
     gemini: { key: "gemini", name: "제미나이(Gemini)", avatar: "제" },
+    groq: { key: "groq", name: "Groq(초고속)", avatar: "G" },
+    openrouter: { key: "openrouter", name: "OpenRouter(무료)", avatar: "O" },
   };
 
   var state = {
@@ -137,6 +139,8 @@
     if (source === "pickle") return SPEAKERS.pickle;
     if (source === "cookie") return SPEAKERS.cookie;
     if (source === "gemini") return SPEAKERS.gemini;
+    if (source === "groq") return SPEAKERS.groq;
+    if (source === "openrouter") return SPEAKERS.openrouter;
     return SPEAKERS.muse;
   }
 
@@ -145,11 +149,29 @@
     return !!(state.health && state.health.gemini_auto_enabled === true);
   }
 
-  // 수동 중계 AI (쿠키, 그리고 자동 응답이 꺼져 있을 때의 제미나이):
+  // /health.groq_auto_enabled · /health.openrouter_auto_enabled — 키가 있으면 서버가 자동 답변
+  function isGroqAutoEnabled() {
+    return !!(state.health && state.health.groq_auto_enabled === true);
+  }
+
+  function isOpenRouterAutoEnabled() {
+    return !!(state.health && state.health.openrouter_auto_enabled === true);
+  }
+
+  function isSourceAutoEnabled(source) {
+    if (source === "gemini") return isGeminiAutoEnabled();
+    if (source === "groq") return isGroqAutoEnabled();
+    if (source === "openrouter") return isOpenRouterAutoEnabled();
+    return false;
+  }
+
+  // 수동 중계 AI (쿠키, 그리고 자동 응답이 꺼져 있을 때의 제미나이·Groq·OpenRouter):
   // API 키 직접 연동 대신 질문 복사 → 답변 붙여넣기 도우미를 쓴다.
   function isManualSource(source) {
     if (source === "cookie") return true;
-    if (source === "gemini") return !isGeminiAutoEnabled();
+    if (source === "gemini" || source === "groq" || source === "openrouter") {
+      return !isSourceAutoEnabled(source);
+    }
     return false;
   }
 
@@ -165,12 +187,42 @@
     return isPendingGemini(item) && isGeminiAutoEnabled();
   }
 
+  function isPendingGroq(item) {
+    return !!item && item.source === "groq" && item.status === "pending" && !item.reply;
+  }
+
+  function isPendingOpenRouter(item) {
+    return !!item && item.source === "openrouter" && item.status === "pending" && !item.reply;
+  }
+
+  function isPendingGroqAuto(item) {
+    return isPendingGroq(item) && isGroqAutoEnabled();
+  }
+
+  function isPendingOpenRouterAuto(item) {
+    return isPendingOpenRouter(item) && isOpenRouterAutoEnabled();
+  }
+
+  // 자동 응답이 켜진 AI 차례가 대기 중인지 (제미나이·Groq·OpenRouter)
+  function isPendingAuto(item) {
+    return isPendingGeminiAuto(item) || isPendingGroqAuto(item) || isPendingOpenRouterAuto(item);
+  }
+
   function isPendingManual(item) {
-    return isPendingCookie(item) || (isPendingGemini(item) && !isGeminiAutoEnabled());
+    return (
+      isPendingCookie(item) ||
+      (isPendingGemini(item) && !isGeminiAutoEnabled()) ||
+      (isPendingGroq(item) && !isGroqAutoEnabled()) ||
+      (isPendingOpenRouter(item) && !isOpenRouterAutoEnabled())
+    );
   }
 
   function manualSpeakerFor(item) {
-    return item && item.source === "gemini" ? SPEAKERS.gemini : SPEAKERS.cookie;
+    var source = item ? item.source : "cookie";
+    if (source === "gemini") return SPEAKERS.gemini;
+    if (source === "groq") return SPEAKERS.groq;
+    if (source === "openrouter") return SPEAKERS.openrouter;
+    return SPEAKERS.cookie;
   }
 
   function buildCookieQuestion(item) {
@@ -197,6 +249,8 @@
     if (target === "pickle") return SPEAKERS.pickle.name;
     if (target === "cookie") return SPEAKERS.cookie.name;
     if (target === "gemini") return SPEAKERS.gemini.name;
+    if (target === "groq") return SPEAKERS.groq.name;
+    if (target === "openrouter") return SPEAKERS.openrouter.name;
     return SPEAKERS.muse.name;
   }
 
@@ -330,6 +384,34 @@
         copiedToast: "질문을 복사했어요. Gemini에 붙여 넣어 보세요.",
         sentToast: "제미나이 답변을 전송했어요.",
         failedDefault: "제미나이 답변을 전송하지 못했어요.",
+      };
+    }
+    if (item && item.source === "groq") {
+      return {
+        boxClass: "cookie-helper helper-groq",
+        rowClass: "cookie-helper-row helper-groq",
+        title: "Groq(초고속) 응답 도우미",
+        hint: "질문을 복사해 Groq 콘솔(console.groq.com)에 붙여 넣고, 받은 답변을 아래에 붙여 넣어 주세요.",
+        placeholder: "Groq 답변을 여기에 붙여 넣으세요",
+        ariaLabel: "Groq(초고속) 답변 입력",
+        sendLabel: "Groq 답변 전송",
+        copiedToast: "질문을 복사했어요. Groq에 붙여 넣어 보세요.",
+        sentToast: "Groq 답변을 전송했어요.",
+        failedDefault: "Groq 답변을 전송하지 못했어요.",
+      };
+    }
+    if (item && item.source === "openrouter") {
+      return {
+        boxClass: "cookie-helper helper-openrouter",
+        rowClass: "cookie-helper-row helper-openrouter",
+        title: "OpenRouter(무료) 응답 도우미",
+        hint: "질문을 복사해 OpenRouter 채팅(openrouter.ai/chat)에 붙여 넣고, 받은 답변을 아래에 붙여 넣어 주세요.",
+        placeholder: "OpenRouter 답변을 여기에 붙여 넣으세요",
+        ariaLabel: "OpenRouter(무료) 답변 입력",
+        sendLabel: "OpenRouter 답변 전송",
+        copiedToast: "질문을 복사했어요. OpenRouter에 붙여 넣어 보세요.",
+        sentToast: "OpenRouter 답변을 전송했어요.",
+        failedDefault: "OpenRouter 답변을 전송하지 못했어요.",
       };
     }
     return {
@@ -790,23 +872,51 @@
   }
 
   function applyHealthBadges() {
-    var ids = ["office-auto-badge", "chat-auto-badge"];
-    for (var i = 0; i < ids.length; i++) {
-      var badge = $(ids[i]);
-      if (!badge) continue;
-      if (!state.health) {
-        badge.hidden = true;
-        badge.textContent = "";
-        continue;
+    var hasHealth = !!state.health;
+    var badges = [
+      {
+        ids: ["office-auto-badge", "chat-auto-badge"],
+        enabled: isGeminiAutoEnabled(),
+        onText: "제미나이 자동 응답 ON",
+        offText: "수동 도우미",
+        onTitle: "서버가 Gemini API 로 제미나이 답변을 자동으로 받아요",
+        offTitle: "제미나이 답변은 응답 도우미에서 직접 전달해요",
+      },
+      {
+        ids: ["office-groq-badge", "chat-groq-badge"],
+        enabled: isGroqAutoEnabled(),
+        onText: "Groq 자동 응답 ON",
+        offText: "Groq 수동 도우미",
+        onTitle: "서버가 Groq API 로 Groq(초고속) 답변을 자동으로 받아요",
+        offTitle: "Groq(초고속) 답변은 응답 도우미에서 직접 전달해요",
+      },
+      {
+        ids: ["office-openrouter-badge", "chat-openrouter-badge"],
+        enabled: isOpenRouterAutoEnabled(),
+        onText: "OpenRouter 자동 응답 ON",
+        offText: "OpenRouter 수동 도우미",
+        onTitle: "서버가 OpenRouter 무료 모델로 OpenRouter(무료) 답변을 자동으로 받아요",
+        offTitle: "OpenRouter(무료) 답변은 응답 도우미에서 직접 전달해요",
+      },
+    ];
+    for (var i = 0; i < badges.length; i++) {
+      var spec = badges[i];
+      for (var j = 0; j < spec.ids.length; j++) {
+        var badge = $(spec.ids[j]);
+        if (!badge) continue;
+        if (!hasHealth) {
+          badge.hidden = true;
+          badge.textContent = "";
+          badge.classList.remove("is-on", "is-off");
+          continue;
+        }
+        var on = spec.enabled;
+        badge.hidden = false;
+        badge.textContent = on ? spec.onText : spec.offText;
+        badge.classList.toggle("is-on", on);
+        badge.classList.toggle("is-off", !on);
+        badge.title = on ? spec.onTitle : spec.offTitle;
       }
-      var on = isGeminiAutoEnabled();
-      badge.hidden = false;
-      badge.textContent = on ? "제미나이 자동 응답 ON" : "수동 도우미";
-      badge.classList.toggle("is-on", on);
-      badge.classList.toggle("is-off", !on);
-      badge.title = on
-        ? "서버가 Gemini API 로 제미나이 답변을 자동으로 받아요"
-        : "제미나이 답변은 응답 도우미에서 직접 전달해요";
     }
   }
 
@@ -1003,7 +1113,7 @@
       var waitingText = "답변을 기다리고 있어요";
       if (pendingManual) {
         waitingText = speaker.name + " 답변을 아래 도우미에서 전달해 주세요";
-      } else if (isPendingGeminiAuto(item)) {
+      } else if (isPendingAuto(item)) {
         waitingText = speaker.name + "가 자동으로 답변을 준비하고 있어요";
       }
       var waiting = el("p", "answer-waiting", waitingText);
@@ -1105,33 +1215,48 @@
   }
 
   function speakerForSourceName(source) {
-    if (source === "pickle") return SPEAKERS.pickle;
-    if (source === "cookie") return SPEAKERS.cookie;
-    if (source === "gemini") return SPEAKERS.gemini;
-    return SPEAKERS.muse;
+    return speakerFor(source);
+  }
+
+  // 자동 응답 대상(gemini·groq·openrouter)의 /health 기준 안내 문구(회의 입력창 안내용)
+  function speakerAutoCopy(source) {
+    if (!state.health) return "";
+    if (source !== "gemini" && source !== "groq" && source !== "openrouter") return "";
+    var name = speakerForSourceName(source).name;
+    var subjectParticle = source === "groq" ? "은" : "는";
+    if (isSourceAutoEnabled(source)) {
+      return " " + name + subjectParticle + " 서버가 자동으로 답해요.";
+    }
+    return " " + name + " 차례는 수동 도우미로 답해요.";
   }
 
   function composerCopy() {
     if (state.chatMode === "meeting") {
       var n = state.chatTurns;
-      var firstSpeaker = speakerForSourceName(
-        (state.meetingSpeakers && state.meetingSpeakers[0]) || DEFAULT_MEETING_SPEAKERS[0]
-      ).name;
-      var geminiNote = "";
-      if (state.health) {
-        geminiNote = isGeminiAutoEnabled()
-          ? " 제미나이(Gemini)는 서버가 자동으로 답해요."
-          : " 제미나이(Gemini) 차례는 수동 도우미로 답해요.";
+      var speakers = (state.meetingSpeakers && state.meetingSpeakers.length >= 2)
+        ? state.meetingSpeakers
+        : DEFAULT_MEETING_SPEAKERS;
+      var firstSpeaker = speakerForSourceName(speakers[0]).name;
+      var autoNotes = "";
+      for (var i = 0; i < speakers.length; i++) {
+        var note = speakerAutoCopy(speakers[i]);
+        if (note && autoNotes.indexOf(note) < 0) autoNotes += note;
       }
       return {
         placeholder: n + "턴 회의 주제를 적어 주세요 (" + firstSpeaker + "가 먼저 시작해요)",
-        hint: n + "턴 자동 회의 · " + composeSequence(n) + " 순서로 이어서 답해요. 회의 중에는 새 안건을 만들지 않아요." + geminiNote,
+        hint: n + "턴 자동 회의 · " + composeSequence(n) + " 순서로 이어서 답해요. 회의 중에는 새 안건을 만들지 않아요." + autoNotes,
       };
     }
     var name = targetName(state.chatTarget);
+    var onceNote = "";
+    if (state.health && isSourceAutoEnabled(state.chatTarget)) {
+      onceNote = " 서버가 자동으로 답해요.";
+    } else if (state.health && isManualSource(state.chatTarget) && state.chatTarget !== "cookie") {
+      onceNote = " 답변은 아래 응답 도우미로 전달해요.";
+    }
     return {
       placeholder: name + "에게 한 번만 물어볼 내용을 적어 주세요",
-      hint: "1회 질문 · " + name + "에게 한 번 물어보고 답을 받아요.",
+      hint: "1회 질문 · " + name + "에게 한 번 물어보고 답을 받아요." + onceNote,
     };
   }
 
@@ -1320,7 +1445,7 @@
           false
         ));
         nodes.push(buildManualHelperRow(item));
-      } else if (isPendingGeminiAuto(item)) {
+      } else if (isPendingAuto(item)) {
         nodes.push(buildPendingBubble(
           speaker,
           badgeText,
@@ -1522,10 +1647,16 @@
     getConfig: getConfig,
     getHealth: function () { return state.health; },
     isGeminiAutoEnabled: isGeminiAutoEnabled,
+    isGroqAutoEnabled: isGroqAutoEnabled,
+    isOpenRouterAutoEnabled: isOpenRouterAutoEnabled,
+    isSourceAutoEnabled: isSourceAutoEnabled,
     getMeetingSpeakers: function () { return state.meetingSpeakers.slice(); },
     isPendingCookie: isPendingCookie,
     isPendingGemini: isPendingGemini,
     isPendingGeminiAuto: isPendingGeminiAuto,
+    isPendingGroq: isPendingGroq,
+    isPendingOpenRouter: isPendingOpenRouter,
+    isPendingAuto: isPendingAuto,
     isPendingManual: isPendingManual,
     isManualSource: isManualSource,
     buildCookieQuestion: buildCookieQuestion,

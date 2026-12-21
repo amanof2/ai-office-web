@@ -14,7 +14,7 @@
       <div class="signin-card">
         <div class="brand-mark" aria-hidden="true">🏢</div>
         <h1 id="signin-title">AI 비서실</h1>
-        <p class="signin-desc">피클AI ↔ 제미나이(Gemini)가 자동 회의로 답하는 웹 비서실<br>메타 뮤즈·쿠키(ChatGPT)는 1회 질문으로 불러요</p>
+        <p class="signin-desc">피클AI ↔ 제미나이(Gemini)가 자동 회의로 답하는 웹 비서실<br>메타 뮤즈·쿠키(ChatGPT)·Groq·OpenRouter는 1회 질문으로 불러요</p>
         <div id="google-signin-button" class="google-button"></div>
         <p id="signin-message" class="signin-message" role="alert" hidden></p>
         <p class="signin-note">Google 계정으로 로그인하면 24시간 유효한 세션 토큰이 이 브라우저 탭(sessionStorage)에만 저장돼요.</p>
@@ -48,6 +48,8 @@
             <button type="button" class="pill target-pill" data-target="pickle" role="radio" aria-checked="false">피클AI</button>
             <button type="button" class="pill target-pill" data-target="cookie" role="radio" aria-checked="false">쿠키(ChatGPT)</button>
             <button type="button" class="pill target-pill" data-target="gemini" role="radio" aria-checked="false">제미나이(Gemini)</button>
+            <button type="button" class="pill target-pill" data-target="groq" role="radio" aria-checked="false">Groq(초고속)</button>
+            <button type="button" class="pill target-pill" data-target="openrouter" role="radio" aria-checked="false">OpenRouter(무료)</button>
           </div>
           <label class="sr-only" for="office-input">지시 내용</label>
           <textarea id="office-input" rows="3" maxlength="4000" placeholder="한 번만 물어볼 내용을 적어 주세요"></textarea>
@@ -59,7 +61,11 @@
 
         <div class="sync-row">
           <span id="office-sync">25초마다 새 답변을 확인해요</span>
-          <span id="office-auto-badge" class="auto-badge" hidden></span>
+          <span class="auto-badges">
+            <span id="office-auto-badge" class="auto-badge" hidden></span>
+            <span id="office-groq-badge" class="auto-badge badge-groq" hidden></span>
+            <span id="office-openrouter-badge" class="auto-badge badge-openrouter" hidden></span>
+          </span>
           <button id="office-refresh" class="btn-link" type="button">지금 확인</button>
         </div>
 
@@ -71,7 +77,11 @@
       <main id="tab-chat" class="panel panel-chat" role="tabpanel" aria-labelledby="tab-chat-btn" hidden>
         <div class="chat-toolbar">
           <span id="chat-sync" class="sync-text">28초마다 새 메시지를 불러와요</span>
-          <span id="chat-auto-badge" class="auto-badge" hidden></span>
+          <span class="auto-badges">
+            <span id="chat-auto-badge" class="auto-badge" hidden></span>
+            <span id="chat-groq-badge" class="auto-badge badge-groq" hidden></span>
+            <span id="chat-openrouter-badge" class="auto-badge badge-openrouter" hidden></span>
+          </span>
           <div class="chat-tools">
             <button id="chat-clear" class="btn-link" type="button">정리</button>
             <button id="chat-restore" class="btn-link" type="button" hidden>되돌리기</button>
@@ -99,6 +109,8 @@
               <button type="button" class="pill target-pill" data-chat-target="pickle" role="radio" aria-checked="false">피클AI</button>
               <button type="button" class="pill target-pill" data-chat-target="cookie" role="radio" aria-checked="false">쿠키(ChatGPT)</button>
               <button type="button" class="pill target-pill" data-chat-target="gemini" role="radio" aria-checked="false">제미나이(Gemini)</button>
+              <button type="button" class="pill target-pill" data-chat-target="groq" role="radio" aria-checked="false">Groq(초고속)</button>
+              <button type="button" class="pill target-pill" data-chat-target="openrouter" role="radio" aria-checked="false">OpenRouter(무료)</button>
             </div>
           </div>
 

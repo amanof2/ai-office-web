@@ -17,6 +17,14 @@
   --gemini-border: #C2CFFC;
   --gemini-strong: #4263EB;
   --gemini-text: #1E3399;
+  --groq: #FFE7E0;
+  --groq-border: #FFC5B5;
+  --groq-strong: #E5482F;
+  --groq-text: #8C2412;
+  --openrouter: #DDF3F0;
+  --openrouter-border: #B4E4DC;
+  --openrouter-strong: #0F9D8A;
+  --openrouter-text: #0B5A4E;
   --bg: #F4F5F7;
   --card: #FFFFFF;
   --line: #E5E8EE;
@@ -297,6 +305,20 @@ button:focus-visible, textarea:focus-visible {
   color: #fff;
 }
 
+.target-pill[data-target="groq"].is-selected,
+.target-pill[data-chat-target="groq"].is-selected {
+  background: var(--groq-strong);
+  border-color: var(--groq-strong);
+  color: #fff;
+}
+
+.target-pill[data-target="openrouter"].is-selected,
+.target-pill[data-chat-target="openrouter"].is-selected {
+  background: var(--openrouter-strong);
+  border-color: var(--openrouter-strong);
+  color: #fff;
+}
+
 textarea {
   width: 100%;
   border: 1px solid var(--line);
@@ -357,7 +379,17 @@ textarea:focus {
 
 .sync-row #office-sync { flex: 1 1 auto; min-width: 0; }
 
-/* 제미나이 자동 응답 상태 배지 (/health.gemini_auto_enabled) */
+/* 제미나이·Groq·OpenRouter 자동 응답 상태 배지 (/health.*_auto_enabled) */
+.auto-badges {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
 .auto-badge {
   display: inline-flex;
   align-items: center;
@@ -372,9 +404,9 @@ textarea:focus {
 }
 
 .auto-badge.is-on {
-  background: var(--gemini);
-  color: var(--gemini-text);
-  border: 1px solid var(--gemini-border);
+  background: var(--badge-bg, var(--gemini));
+  color: var(--badge-text, var(--gemini-text));
+  border: 1px solid var(--badge-border, var(--gemini-border));
 }
 
 .auto-badge.is-on::before {
@@ -382,13 +414,27 @@ textarea:focus {
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: var(--gemini-strong);
+  background: var(--badge-strong, var(--gemini-strong));
   display: inline-block;
 }
 
 .auto-badge.is-off {
   background: #EEF1F5;
   color: #4B5563;
+}
+
+.auto-badge.badge-groq {
+  --badge-bg: var(--groq);
+  --badge-border: var(--groq-border);
+  --badge-text: var(--groq-text);
+  --badge-strong: var(--groq-strong);
+}
+
+.auto-badge.badge-openrouter {
+  --badge-bg: var(--openrouter);
+  --badge-border: var(--openrouter-border);
+  --badge-text: var(--openrouter-text);
+  --badge-strong: var(--openrouter-strong);
 }
 
 .card-list {
@@ -423,6 +469,8 @@ textarea:focus {
 .chip-pickle { background: var(--mint); color: var(--mint-text); }
 .chip-cookie { background: var(--cookie); color: var(--cookie-text); }
 .chip-gemini { background: var(--gemini); color: var(--gemini-text); }
+.chip-groq { background: var(--groq); color: var(--groq-text); }
+.chip-openrouter { background: var(--openrouter); color: var(--openrouter-text); }
 
 .time { font-size: 11px; color: #9CA3AF; }
 
@@ -487,9 +535,10 @@ textarea:focus {
 .chat-toolbar {
   flex: 0 0 auto;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 4px 8px;
   padding: 8px 14px;
   font-size: 12px;
   color: var(--muted);
@@ -541,6 +590,8 @@ textarea:focus {
 .avatar-muse { background: var(--lav-strong); }
 .avatar-cookie { background: var(--cookie-strong); }
 .avatar-gemini { background: var(--gemini-strong); }
+.avatar-groq { background: var(--groq-strong); }
+.avatar-openrouter { background: var(--openrouter-strong); }
 
 .bubble-wrap {
   display: flex;
@@ -567,6 +618,8 @@ textarea:focus {
 .name-pickle { color: var(--mint-text); }
 .name-cookie { color: var(--cookie-text); }
 .name-gemini { color: var(--gemini-text); }
+.name-groq { color: var(--groq-text); }
+.name-openrouter { color: var(--openrouter-text); }
 .name-me { color: #4B5563; }
 
 .badge {
@@ -617,6 +670,20 @@ textarea:focus {
   background: var(--gemini);
   color: #14205C;
   border: 1px solid var(--gemini-border);
+  border-bottom-left-radius: 4px;
+}
+
+.bubble-groq {
+  background: var(--groq);
+  color: #4A1409;
+  border: 1px solid var(--groq-border);
+  border-bottom-left-radius: 4px;
+}
+
+.bubble-openrouter {
+  background: var(--openrouter);
+  color: #073D35;
+  border: 1px solid var(--openrouter-border);
   border-bottom-left-radius: 4px;
 }
 
@@ -912,6 +979,68 @@ textarea:focus {
 .helper-gemini .cookie-reply-input:disabled { background: #F3F5FF; }
 
 .helper-gemini .btn-cookie-send { background: var(--gemini-strong); }
+
+/* ---------- Groq(초고속) · OpenRouter(무료) 응답 도우미 ---------- */
+.cookie-helper.helper-groq {
+  --helper-bg: var(--groq);
+  --helper-border: var(--groq-border);
+  --helper-strong: var(--groq-strong);
+  --helper-text: var(--groq-text);
+  background: var(--helper-bg);
+  border-color: var(--helper-border);
+}
+
+.cookie-helper.helper-openrouter {
+  --helper-bg: var(--openrouter);
+  --helper-border: var(--openrouter-border);
+  --helper-strong: var(--openrouter-strong);
+  --helper-text: var(--openrouter-text);
+  background: var(--helper-bg);
+  border-color: var(--helper-border);
+}
+
+.helper-groq .cookie-helper-title,
+.helper-groq .cookie-helper-hint,
+.helper-groq .cookie-question,
+.helper-openrouter .cookie-helper-title,
+.helper-openrouter .cookie-helper-hint,
+.helper-openrouter .cookie-question {
+  color: var(--helper-text);
+}
+
+.helper-groq .cookie-copy-btn,
+.helper-openrouter .cookie-copy-btn {
+  border-color: var(--helper-border);
+  color: var(--helper-text);
+}
+
+.helper-groq .cookie-copy-btn.is-copied,
+.helper-openrouter .cookie-copy-btn.is-copied {
+  background: var(--helper-strong);
+  border-color: var(--helper-strong);
+  color: #fff;
+}
+
+.helper-groq .cookie-question-text,
+.helper-openrouter .cookie-question-text {
+  border-color: var(--helper-border);
+}
+
+.helper-groq .cookie-reply-input,
+.helper-openrouter .cookie-reply-input {
+  border-color: var(--helper-border);
+}
+
+.helper-groq .cookie-reply-input:focus,
+.helper-openrouter .cookie-reply-input:focus {
+  border-color: var(--helper-strong);
+  box-shadow: 0 0 0 3px rgba(15, 23, 42, 0.1);
+}
+
+.helper-groq .btn-cookie-send,
+.helper-openrouter .btn-cookie-send {
+  background: var(--helper-strong);
+}
 
 /* ---------- 모바일 390px ---------- */
 @media (max-width: 420px) {
