@@ -544,7 +544,169 @@ textarea:focus {
   color: var(--muted);
 }
 
-.chat-tools { display: flex; gap: 10px; flex: 0 0 auto; }
+.chat-tools { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; }
+
+/* 전체 대화 복사 버튼 (채팅 상단 도구줄) */
+.btn-copy-all {
+  border: 1px solid #CBD5E1;
+  background: #fff;
+  color: #334155;
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.2;
+  white-space: nowrap;
+  flex: 0 0 auto;
+}
+
+.btn-copy-all.is-copied {
+  background: var(--text);
+  border-color: var(--text);
+  color: #fff;
+}
+
+/* 회의별 전체 복사 버튼 */
+.meeting-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin: 0 0 4px;
+}
+
+.meeting-copy-btn {
+  border: 1px solid #CBD5E1;
+  background: #fff;
+  color: #334155;
+  border-radius: 999px;
+  padding: 7px 14px;
+  min-height: 34px;
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1.2;
+  flex: 0 0 auto;
+}
+
+.meeting-copy-btn.is-copied {
+  background: var(--text);
+  border-color: var(--text);
+  color: #fff;
+}
+
+/* ---------- 피클 최종 내용정리 카드 · 정리 중 배지 ---------- */
+.summary-card {
+  border: 2px solid var(--mint-strong);
+  background: linear-gradient(180deg, #F2FCF7 0%, #E3F8EE 100%);
+  border-radius: 16px;
+  padding: 10px 11px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+  max-width: 100%;
+  box-shadow: 0 4px 14px rgba(52, 195, 143, 0.18);
+}
+
+.summary-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.summary-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.summary-avatar {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--mint-strong);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+}
+
+.summary-title {
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--mint-text);
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+
+.summary-topic {
+  font-size: 12px;
+  font-weight: 700;
+  color: #0B3B2C;
+  word-break: break-word;
+}
+
+.summary-text {
+  margin: 0;
+  padding: 9px 10px;
+  background: #fff;
+  border: 1px solid var(--mint-border);
+  border-radius: 10px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: #0B3B2C;
+  max-height: calc(8 * 1.55em + 18px); /* 8줄 높이에서 줄 경계로 정확히 잘림 */
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+}
+
+.summary-copy-btn {
+  border: 0;
+  border-radius: 999px;
+  background: var(--mint-strong);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 800;
+  padding: 9px 16px;
+  min-height: 38px;
+  line-height: 1.2;
+  box-shadow: 0 2px 6px rgba(52, 195, 143, 0.3);
+  flex: 0 0 auto;
+  margin-left: auto;
+}
+
+.summary-copy-btn.is-copied {
+  background: var(--mint-text);
+}
+
+.summary-pending {
+  align-self: center;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--mint-text);
+  background: var(--mint);
+  border: 1px solid var(--mint-border);
+  border-radius: 999px;
+  padding: 6px 14px;
+  max-width: 92%;
+  word-break: keep-all;
+}
+
+.summary-pending.summary-standalone,
+.summary-card.summary-standalone {
+  align-self: stretch;
+  max-width: 100%;
+}
 
 .sync-text {
   min-width: 0;
@@ -1144,4 +1306,9 @@ textarea:focus {
   .cookie-helper-hint { font-size: 11.5px; }
   .cookie-reply-input { font-size: 13.5px; }
   .cookie-helper-foot .btn-cookie-send { flex: 1 1 auto; }
+  .btn-copy-all { padding: 4px 8px; font-size: 11.5px; }
+  .meeting-copy-btn { padding: 7px 12px; font-size: 12px; }
+  .summary-card { padding: 9px 10px 10px; }
+  .summary-text { font-size: 13px; padding: 8px 9px; max-height: calc(8 * 1.55em + 16px); }
+  .summary-copy-btn { padding: 8px 14px; }
 }

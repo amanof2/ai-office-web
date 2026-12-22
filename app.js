@@ -503,6 +503,327 @@
     }
   }
 
+  // ---------------------------------------------------------------------------
+  // 전체 텍스트 복사 — 회의 전체 · 전체 대화 · 피클 최종 내용정리
+  // navigator.clipboard.writeText() 우선, 실패 시 textarea + execCommand('copy') 대체 경로
+  // ---------------------------------------------------------------------------
+
+  var copyFeedbackState = {};
+  var copyFeedbackTimers = {};
+  var COPY_DIVIDER = "────────────────────────────";
+  var COPY_DIVIDER_STRONG = "════════════════════════════";
+
+  function formatFullTime(iso) {
+    if (!iso) return "";
+    var d = new Date(iso);
+    if (isNaN(d.getTime())) return "";
+    function pad(n) { return (n < 10 ? "0" : "") + n; }
+    return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()) +
+      " " + pad(d.getHours()) + ":" + pad(d.getMinutes());
+  }
+
+  function copyButtonLabel(key, defaultLabel) {
+    return copyFeedbackState[key] ? "복사됨!" : defaultLabel;
+  }
+
+  function setCopyFeedback(key, copied) {
+    if (copied) copyFeedbackState[key] = true;
+    else delete copyFeedbackState[key];
+    var nodes = document.querySelectorAll('[data-copy-key="' + selectorEscape(key) + '"]');
+    for (var i = 0; i < nodes.length; i++) {
+      var label = nodes[i].getAttribute("data-copy-label") || "";
+      nodes[i].textContent = copied ? "복사됨!" : label;
+      nodes[i].classList.toggle("is-copied", !!copied);
+    }
+  }
+
+  async function copyWithFeedback(key, text, successToast) {
+    if (!text) {
+      showToast("복사할 내용이 없어요.", true);
+      return false;
+    }
+    var ok = await copyTextToClipboard(text);
+    if (!ok) {
+      showToast("복사하지 못했어요. 내용을 길게 눌러 직접 선택해 복사해 주세요.", true);
+      return false;
+    }
+    setCopyFeedback(key, true);
+    showToast(successToast || "복사했어요.");
+    if (copyFeedbackTimers[key]) clearTimeout(copyFeedbackTimers[key]);
+    copyFeedbackTimers[key] = setTimeout(function () {
+      delete copyFeedbackTimers[key];
+      setCopyFeedback(key, false);
+    }, 1800);
+    return true;
+  }
+
+  function orderedFeedForCopy() {
+    return getVisibleFeed().slice().sort(function (a, b) {
+      var ca = String(a.created_at || "");
+      var cb = String(b.created_at || "");
+      if (ca !== cb) return ca < cb ? -1 : 1;
+      var ia = String(a.id || "");
+      var ib = String(b.id || "");
+      return ia < ib ? -1 : (ia > ib ? 1 : 0);
+    });
+  }
+
+  function collectMeetingItems(meetingId) {
+    var turns = [];
+    var summary = null;
+    var list = state.feedItems || [];
+    for (var i = 0; i < list.length; i++) {
+      var it = list[i];
+      if (it.is_summary) {
+        if (it.summary_of_meeting_id === meetingId) summary = it;
+        continue;
+      }
+      if (it.meeting_id === meetingId) turns.push(it);
+    }
+    turns.sort(function (a, b) {
+      var ta = parseInt(a.turn_index, 10) || 0;
+      var tb = parseInt(b.turn_index, 10) || 0;
+      if (ta !== tb) return ta - tb;
+      return String(a.created_at || "").localeCompare(String(b.created_at || ""));
+    });
+    return { turns: turns, summary: summary };
+  }
+
+  function meetingMeta(meetingId, turns, summary) {
+    var first = turns.length ? turns[0] : null;
+    var parsed = first
+      ? parseMeetingMessage(first.message)
+      : { isMeeting: false, topic: "", body: "", mode: "turns", max: null, turn: null };
+    var mode = first ? meetingModeOf(first, parsed) : "turns";
+    if ((!first || parsed.mode === "turns") && summary && summary.meeting_mode) {
+      var smode = String(summary.meeting_mode);
+      if (VALID_MEETING_MODES.indexOf(smode) >= 0) mode = smode;
+    }
+    var topic = String(
+      (first && first.topic) || parsed.topic || (summary && summary.topic) || "회의"
+    );
+    var maxTurns = first
+      ? (parseInt(first.max_turns, 10) || parsed.max || null)
+      : ((summary && parseInt(summary.max_turns, 10)) || null);
+    var modeText = mode === "turns"
+      ? (maxTurns ? maxTurns + "턴 회의" : "턴 회의")
+      : meetingModeLabel(mode) + " 회의";
+    var startedAt = (first && (first.meeting_started_at || first.created_at)) ||
+      (summary && summary.meeting_started_at) || null;
+    var endedAt = (summary && summary.created_at) || null;
+    var stopReason = null;
+    var pendingTurn = false;
+    for (var i = 0; i < turns.length; i++) {
+      var t = turns[i];
+      if (t.status === "pending") pendingTurn = true;
+      if (!stopReason) {
+        if (t.meeting_stop_reason) stopReason = String(t.meeting_stop_reason);
+        else if (t.status === "stopped" || t.meeting_stopped) stopReason = "stopped";
+      }
+      if (!endedAt && t.replied_at) endedAt = t.replied_at;
+    }
+    if (!endedAt && turns.length) {
+      var lt = turns[turns.length - 1];
+      endedAt = lt.replied_at || lt.created_at || null;
+    }
+    var endReason = summary && summary.meeting_end_reason ? String(summary.meeting_end_reason) : "";
+    var statusText;
+    if (pendingTurn) {
+      statusText = "진행 중";
+    } else if (endReason === "expired" || stopReason === "expired") {
+      statusText = "시간 만료";
+    } else if (endReason === "stopped" || stopReason) {
+      statusText = "중단됨";
+    } else if (endReason === "completed") {
+      statusText = "완료";
+    } else if (mode === "turns" && turns.length) {
+      var lastTurn = turns[turns.length - 1];
+      var lastNo = parseInt(lastTurn.turn_index, 10) || 0;
+      var left = parseInt(lastTurn.turns_left, 10);
+      statusText = (left === 0 || (maxTurns && lastNo >= maxTurns)) ? "완료" : "진행 중";
+    } else {
+      statusText = "진행 중";
+    }
+    if (!pendingTurn && summary) {
+      statusText += (summary.status === "done" && summary.reply)
+        ? " · 최종 내용정리 포함"
+        : " · 최종 내용정리 중";
+    }
+    return {
+      mode: mode,
+      modeText: modeText,
+      topic: topic,
+      maxTurns: maxTurns,
+      startedAt: startedAt,
+      endedAt: endedAt,
+      statusText: statusText,
+    };
+  }
+
+  function buildMeetingCopyText(meetingId) {
+    var data = collectMeetingItems(meetingId);
+    if (!data.turns.length && !data.summary) return "";
+    var meta = meetingMeta(meetingId, data.turns, data.summary);
+    var lines = [];
+    lines.push(COPY_DIVIDER_STRONG);
+    lines.push("AI 비서실 자동 회의 · " + meta.modeText);
+    lines.push("주제: " + meta.topic);
+    var when = "";
+    if (meta.startedAt) {
+      when = formatFullTime(meta.startedAt);
+      if (meta.endedAt) when += " ~ " + formatFullTime(meta.endedAt);
+    }
+    lines.push("상태: " + meta.statusText + (when ? " · " + when : ""));
+    lines.push(COPY_DIVIDER_STRONG);
+    lines.push("");
+    for (var i = 0; i < data.turns.length; i++) {
+      var t = data.turns[i];
+      var parsed = parseMeetingMessage(t.message);
+      var speaker = speakerFor(t.source);
+      var turnNo = parseInt(t.turn_index, 10) || parsed.turn || (i + 1);
+      var stamp = formatFullTime(t.created_at);
+      lines.push("[" + turnNo + "턴 · " + speaker.name + (stamp ? " · " + stamp : "") + "]");
+      if (turnNo === 1 && parsed.body) lines.push("지시: " + parsed.body);
+      if (t.reply) {
+        lines.push("답변: " + String(t.reply).trim());
+      } else if (t.status === "stopped" || t.meeting_stopped) {
+        lines.push("(중단됨 · 답변 없음)");
+      } else {
+        lines.push("(답변 대기 중)");
+      }
+      lines.push("");
+    }
+    if (data.summary) {
+      lines.push(COPY_DIVIDER);
+      if (data.summary.status === "done" && data.summary.reply) {
+        lines.push("■ 피클 최종 내용정리");
+        lines.push(String(data.summary.reply).trim());
+      } else {
+        lines.push("■ 피클 최종 내용정리 (정리 중…)");
+      }
+      lines.push(COPY_DIVIDER);
+    }
+    return lines.join("\n").replace(/\n{3,}/g, "\n\n").trim() + "\n";
+  }
+
+  function buildSummaryCopyText(summary, meetingId) {
+    if (!summary || !summary.reply) return "";
+    var mid = meetingId || summary.summary_of_meeting_id || "";
+    var topic = String(summary.topic || "");
+    if (!topic && mid) {
+      var data = collectMeetingItems(mid);
+      if (data.turns.length) {
+        topic = meetingMeta(mid, data.turns, summary).topic;
+      }
+    }
+    var head = "■ 피클 최종 내용정리" + (topic ? " · " + topic : "");
+    return head + "\n" + COPY_DIVIDER + "\n" + String(summary.reply).trim() + "\n";
+  }
+
+  function buildFullCopyText() {
+    var visible = orderedFeedForCopy();
+    if (!visible.length) return "";
+    var summaries = {};
+    var lastMeetingIndex = {};
+    for (var i = 0; i < visible.length; i++) {
+      var it = visible[i];
+      if (it.is_summary) {
+        if (it.summary_of_meeting_id) summaries[it.summary_of_meeting_id] = it;
+        continue;
+      }
+      if (it.meeting_id) lastMeetingIndex[it.meeting_id] = i;
+    }
+    var lines = [];
+    lines.push(COPY_DIVIDER_STRONG);
+    lines.push("AI 비서실 전체 대화 · " + formatFullTime(new Date().toISOString()));
+    lines.push(COPY_DIVIDER_STRONG);
+    var meetingHeaderAdded = {};
+    for (var j = 0; j < visible.length; j++) {
+      var item = visible[j];
+      if (item.is_summary) {
+        var smid = item.summary_of_meeting_id || "";
+        if (!lastMeetingIndex.hasOwnProperty(smid)) {
+          lines.push("");
+          lines.push("■ 피클 최종 내용정리" + (item.topic ? " · " + item.topic : ""));
+          lines.push(item.status === "done" && item.reply ? String(item.reply).trim() : "(정리 중…)");
+          lines.push(COPY_DIVIDER);
+        }
+        continue;
+      }
+      if (item.meeting_id) {
+        if (!meetingHeaderAdded[item.meeting_id]) {
+          meetingHeaderAdded[item.meeting_id] = true;
+          var data = collectMeetingItems(item.meeting_id);
+          var meta = meetingMeta(item.meeting_id, data.turns, data.summary);
+          lines.push("");
+          lines.push(COPY_DIVIDER);
+          lines.push("■ 자동 회의 · " + meta.modeText + " · 주제: " + meta.topic);
+          lines.push(COPY_DIVIDER);
+        }
+        var parsed = parseMeetingMessage(item.message);
+        var speaker = speakerFor(item.source);
+        var turnNo = parseInt(item.turn_index, 10) || parsed.turn || 1;
+        var stamp = formatFullTime(item.replied_at || item.created_at);
+        lines.push("[" + turnNo + "턴 · " + speaker.name + (stamp ? " · " + stamp : "") + "]");
+        if (turnNo === 1 && parsed.body) lines.push("나: " + parsed.body);
+        if (item.reply) {
+          lines.push(speaker.name + ": " + String(item.reply).trim());
+        } else if (item.status === "stopped" || item.meeting_stopped) {
+          lines.push("(" + speaker.name + " 답변 취소 · " +
+            (item.meeting_stop_reason === "expired" ? "시간 만료" : "회의 중단") + ")");
+        } else {
+          lines.push("(" + speaker.name + " 답변 대기 중)");
+        }
+        lines.push("");
+        if (lastMeetingIndex[item.meeting_id] === j) {
+          var summ = summaries[item.meeting_id];
+          if (summ) {
+            lines.push(COPY_DIVIDER);
+            lines.push("■ 피클 최종 내용정리");
+            lines.push(summ.status === "done" && summ.reply ? String(summ.reply).trim() : "(정리 중…)");
+            lines.push(COPY_DIVIDER);
+          }
+          lines.push("■ 자동 회의 끝");
+        }
+      } else {
+        var oneSpeaker = speakerFor(item.source);
+        var qstamp = formatFullTime(item.created_at);
+        lines.push("");
+        lines.push("[질문" + (qstamp ? " · " + qstamp : "") + "] 나: " + String(item.message || "").trim());
+        if (item.reply) {
+          lines.push("[" + oneSpeaker.name + " · " + formatFullTime(item.replied_at || item.created_at) + "] " + String(item.reply).trim());
+        } else if (item.status === "stopped") {
+          lines.push("(" + oneSpeaker.name + " 답변 취소)");
+        } else {
+          lines.push("(" + oneSpeaker.name + " 답변 대기 중)");
+        }
+        lines.push(COPY_DIVIDER);
+      }
+    }
+    return lines.join("\n").replace(/\n{3,}/g, "\n\n").trim() + "\n";
+  }
+
+  function copySummaryText(summaryId, meetingId) {
+    var summary = findFeedItem(summaryId);
+    if (!summary || !summary.reply) {
+      showToast("정리 내용이 아직 없어요.", true);
+      return;
+    }
+    copyWithFeedback(
+      "summary:" + summaryId,
+      buildSummaryCopyText(summary, meetingId),
+      "피클 최종 내용정리를 복사했어요."
+    );
+  }
+
+  function copyMeetingTranscript(meetingId) {
+    copyWithFeedback("meeting:" + meetingId, buildMeetingCopyText(meetingId), "회의 전체 내용을 복사했어요.");
+  }
+
+  function copyAllConversation() {
+    copyWithFeedback("all", buildFullCopyText(), "전체 대화를 복사했어요.");
+  }
+
   async function copyManualQuestion(itemId) {
     var item = findFeedItem(itemId);
     var cfg = manualHelperConfig(item);
@@ -1064,9 +1385,9 @@
     try {
       var data = await apiRequest("/api/agent-chat/feed?limit=" + FEED_LIMIT);
       var items = (data && data.items) || [];
-      // 비서실 지시 탭에는 일회성 지시(meeting_id 없음)만 보여 준다
+      // 비서실 지시 탭에는 일회성 지시(meeting_id 없음)만 보여 준다 (회의 최종 내용정리 항목은 회의 쪽에서 표시)
       state.officeItems = items.filter(function (it) {
-        return !it.meeting_id;
+        return !it.meeting_id && !it.is_summary;
       });
       state.officeLastSync = new Date();
       renderOffice();
@@ -1357,11 +1678,14 @@
 
   function updateChatStatus() {
     var statusEl = $("chat-status");
-    var hasPending = state.feedItems.some(function (it) {
+    var pendingItems = state.feedItems.filter(function (it) {
       return it.status === "pending";
     });
-    if (hasPending) {
-      statusEl.textContent = "다음 답변을 기다려요";
+    if (pendingItems.length) {
+      var onlySummary = pendingItems.every(function (it) {
+        return !!it.is_summary;
+      });
+      statusEl.textContent = onlySummary ? "피클이 최종 내용을 정리하는 중..." : "다음 답변을 기다려요";
       statusEl.classList.add("is-waiting");
     } else {
       statusEl.textContent = "대기 중인 질문이 없어요";
@@ -1475,6 +1799,7 @@
 
   function buildFeedNodes(item) {
     var nodes = [];
+    if (item && item.is_summary) return nodes; // 최종 내용정리는 회의 끝의 전용 카드로 그린다
     var isMeeting = !!item.meeting_id;
     var parsed = parseMeetingMessage(item.message);
     var speaker = speakerFor(item.source);
@@ -1631,6 +1956,65 @@
     }
   }
 
+  function buildSummarySection(summary, meetingId, standalone) {
+    var mid = meetingId || (summary && summary.summary_of_meeting_id) || "";
+    var done = !!summary && summary.status === "done" && !!summary.reply;
+    if (!done) {
+      var pending = el("div", "summary-pending" + (standalone ? " summary-standalone" : ""), "피클이 최종 내용을 정리하는 중...");
+      pending.setAttribute("role", "status");
+      pending.setAttribute("data-summary-of", mid);
+      appendTyping(pending);
+      return pending;
+    }
+    var card = el("section", "summary-card" + (standalone ? " summary-standalone" : ""));
+    card.setAttribute("data-summary-of", mid);
+    card.setAttribute("data-summary-id", summary.id);
+    card.setAttribute("aria-label", "피클 최종 내용정리");
+    var key = "summary:" + summary.id;
+    var head = el("div", "summary-head");
+    var titleWrap = el("div", "summary-title-wrap");
+    titleWrap.appendChild(el("span", "summary-avatar", "피"));
+    titleWrap.appendChild(el("span", "summary-title", "피클 최종 내용정리"));
+    head.appendChild(titleWrap);
+    var btn = el(
+      "button",
+      "summary-copy-btn" + (copyFeedbackState[key] ? " is-copied" : ""),
+      copyButtonLabel(key, "정리 복사")
+    );
+    btn.type = "button";
+    btn.setAttribute("data-copy-key", key);
+    btn.setAttribute("data-copy-label", "정리 복사");
+    btn.setAttribute("aria-label", "피클 최종 내용정리 복사");
+    btn.addEventListener("click", function () {
+      copySummaryText(summary.id, mid);
+    });
+    head.appendChild(btn);
+    card.appendChild(head);
+    var topic = String(summary.topic || "");
+    if (topic) card.appendChild(el("div", "summary-topic", "주제: " + topic));
+    card.appendChild(el("p", "summary-text", summary.reply));
+    return card;
+  }
+
+  function buildMeetingActions(meetingId) {
+    var row = el("div", "meeting-actions");
+    var key = "meeting:" + meetingId;
+    var btn = el(
+      "button",
+      "meeting-copy-btn" + (copyFeedbackState[key] ? " is-copied" : ""),
+      copyButtonLabel(key, "전체 복사")
+    );
+    btn.type = "button";
+    btn.setAttribute("data-copy-key", key);
+    btn.setAttribute("data-copy-label", "전체 복사");
+    btn.setAttribute("aria-label", "이 회의 전체 내용을 텍스트로 복사");
+    btn.addEventListener("click", function () {
+      copyMeetingTranscript(meetingId);
+    });
+    row.appendChild(btn);
+    return row;
+  }
+
   function renderChat() {
     var feed = $("chat-feed");
     if (!feed) return;
@@ -1640,11 +2024,38 @@
     var focusInfo = captureManualFocus();
     var visible = getVisibleFeed();
 
+    // 회의별 최종 내용정리 항목(summary_of_meeting_id)과 회의 마지막 턴 위치를 찾는다
+    var summaryByMeeting = {};
+    var lastMeetingIndex = {};
+    for (var s = 0; s < visible.length; s++) {
+      var v = visible[s];
+      if (v.is_summary) {
+        if (v.summary_of_meeting_id) summaryByMeeting[v.summary_of_meeting_id] = v;
+        continue;
+      }
+      if (v.meeting_id) lastMeetingIndex[v.meeting_id] = s;
+    }
+
     feed.textContent = "";
     var fragment = document.createDocumentFragment();
     for (var i = 0; i < visible.length; i++) {
-      var nodes = buildFeedNodes(visible[i]);
+      var item = visible[i];
+      if (item.is_summary) {
+        // 회의 턴이 화면에 없고 요약만 보이는 경우에는 그 자리에 따로 표시한다
+        var smid = item.summary_of_meeting_id || "";
+        if (!lastMeetingIndex.hasOwnProperty(smid)) {
+          fragment.appendChild(buildSummarySection(item, smid, true));
+        }
+        continue;
+      }
+      var nodes = buildFeedNodes(item);
       for (var j = 0; j < nodes.length; j++) fragment.appendChild(nodes[j]);
+      if (item.meeting_id && lastMeetingIndex[item.meeting_id] === i) {
+        // 회의 종료 지점: 피클 최종 내용정리 카드(또는 정리 중 배지) + 이 회의 전체 복사 버튼
+        var summary = summaryByMeeting[item.meeting_id] || null;
+        if (summary) fragment.appendChild(buildSummarySection(summary, item.meeting_id, false));
+        fragment.appendChild(buildMeetingActions(item.meeting_id));
+      }
     }
     feed.appendChild(fragment);
 
@@ -1806,6 +2217,7 @@
     $("chat-form").addEventListener("submit", sendChat);
     $("chat-clear").addEventListener("click", clearChat);
     $("chat-restore").addEventListener("click", restoreChat);
+    $("chat-copy-all").addEventListener("click", copyAllConversation);
 
     document.addEventListener("visibilitychange", function () {
       if (document.visibilityState === "visible" && isLoggedIn()) refreshActive(true);
@@ -1834,6 +2246,7 @@
     parseMeetingHeader: parseMeetingHeader,
     meetingModeOf: meetingModeOf,
     getActiveMeetings: getActiveMeetings,
+    getVisibleFeed: getVisibleFeed,
     speakerFor: speakerFor,
     targetName: targetName,
     composeSequence: composeSequence,
@@ -1854,6 +2267,10 @@
     isManualSource: isManualSource,
     buildCookieQuestion: buildCookieQuestion,
     copyTextToClipboard: copyTextToClipboard,
+    buildMeetingCopyText: buildMeetingCopyText,
+    buildSummaryCopyText: buildSummaryCopyText,
+    buildFullCopyText: buildFullCopyText,
+    copyAllConversation: copyAllConversation,
     POLL_OFFICE_MS: POLL_OFFICE_MS,
     POLL_CHAT_MS: POLL_CHAT_MS,
   };
