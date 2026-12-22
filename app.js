@@ -11,6 +11,9 @@
   var HEALTH_REFRESH_MS = 60000;
   var FEED_LIMIT = 200;
   var VALID_TURNS = [4, 6, 8];
+  var VALID_MEETING_MODES = ["turns", "1h", "1d", "unlimited"];
+  var MEETING_MODE_LABELS = { turns: "턴", "1h": "1시간", "1d": "1일", unlimited: "무제한" };
+  var MEETING_MODE_BY_LABEL = { "1시간": "1h", "1일": "1d", "무제한": "unlimited" };
   var VALID_TARGETS = ["web", "pickle", "cookie", "gemini", "groq", "openrouter"];
   // 기본 자동 회의 순환: 피클 ↔ 제미나이 (/health.meeting_speakers 가 오면 그 값을 우선)
   var DEFAULT_MEETING_SPEAKERS = ["pickle", "gemini"];
@@ -23,12 +26,13 @@
     officeTarget: "aiOffice.officeTarget",
     chatMode: "aiOffice.chatMode",
     chatTurns: "aiOffice.chatTurns",
+    chatMeetingMode: "aiOffice.chatMeetingMode",
     chatTarget: "aiOffice.chatTarget",
     clearedAt: "aiOffice.chatClearedAt",
   };
 
-  // [자동 회의 n/max] 주제: ... 머리말
-  var MEETING_HEADER_RE = /^\s*\[자동 회의\s+(\d+)\s*\/\s*(\d+)\]\s*주제\s*:\s*([^\n]*)\r?\n?/;
+  // 회의 머리말: [자동 회의 n/max] 주제: ...  또는  [자동 회의 N턴 · 1시간] / [자동 회의 N턴 · 1일] / [자동 회의 N턴 · 무제한]
+  var MEETING_HEADER_RE = /^\s*\[자동 회의\s+(?:(\d+)\s*\/\s*(\d+)|(\d+)턴\s*·\s*(1시간|1일|무제한))\]\s*주제\s*:\s*([^\n]*)\r?\n?/;
 
   var SPEAKERS = {
     pickle: { key: "pickle", name: "피클AI", avatar: "피" },
@@ -44,6 +48,7 @@
     officeTarget: "web",
     chatMode: "once",
     chatTurns: 4,
+    chatMeetingMode: "turns",
     chatTarget: "web",
     clearedAt: null,
     officeItems: [],
@@ -61,6 +66,7 @@
     refreshing: { office: false, chat: false },
     sendingOffice: false,
     sendingChat: false,
+    stoppingMeeting: false,
     forceScrollChat: false,
     timers: { office: null, chat: null },
     gisInitialized: false,
@@ -124,15 +130,40 @@
     var text = String(message || "");
     var match = MEETING_HEADER_RE.exec(text);
     if (!match) {
-      return { isMeeting: false, turn: null, max: null, topic: null, body: text.trim() };
+      return { isMeeting: false, turn: null, max: null, mode: null, modeLabel: null, topic: null, body: text.trim() };
     }
+    var isDuration = match[3] !== undefined;
+    var modeLabel = isDuration ? String(match[4]) : null;
     return {
       isMeeting: true,
-      turn: parseInt(match[1], 10),
-      max: parseInt(match[2], 10),
-      topic: String(match[3] || "").trim(),
+      turn: parseInt(isDuration ? match[3] : match[1], 10),
+      max: isDuration ? null : parseInt(match[2], 10),
+      mode: isDuration ? (MEETING_MODE_BY_LABEL[modeLabel] || "turns") : "turns",
+      modeLabel: modeLabel,
+      topic: String(match[5] || "").trim(),
       body: text.slice(match[0].length).trim(),
     };
+  }
+
+  function parseMeetingHeader(message) {
+    return parseMeetingMessage(message);
+  }
+
+  function meetingModeOf(item, parsed) {
+    var raw = item && item.meeting_mode ? String(item.meeting_mode) : "";
+    if (VALID_MEETING_MODES.indexOf(raw) >= 0 && raw !== "turns") return raw;
+    if (parsed && parsed.mode && parsed.mode !== "turns") return parsed.mode;
+    return "turns";
+  }
+
+  function meetingModeLabel(mode) {
+    return MEETING_MODE_LABELS[mode] || MEETING_MODE_LABELS.turns;
+  }
+
+  function isMeetingExpired(item) {
+    if (!item || !item.meeting_ends_at) return false;
+    var ends = Date.parse(item.meeting_ends_at);
+    return !isNaN(ends) && ends <= Date.now();
   }
 
   function speakerFor(source) {
@@ -864,6 +895,8 @@
     if (m === "once" || m === "meeting") state.chatMode = m;
     var turns = parseInt(safeGet(STORAGE.chatTurns), 10);
     state.chatTurns = VALID_TURNS.indexOf(turns) >= 0 ? turns : 4;
+    var mm = safeGet(STORAGE.chatMeetingMode);
+    state.chatMeetingMode = VALID_MEETING_MODES.indexOf(mm) >= 0 ? mm : "turns";
     var ct = safeGet(STORAGE.chatTarget);
     if (VALID_TARGETS.indexOf(ct) >= 0) state.chatTarget = ct;
     state.clearedAt = safeGet(STORAGE.clearedAt) || null;
@@ -1184,7 +1217,13 @@
     var turnPills = document.querySelectorAll(".turn-pill");
     for (var j = 0; j < turnPills.length; j++) {
       var pill = turnPills[j];
-      var sel = parseInt(pill.getAttribute("data-turns"), 10) === state.chatTurns;
+      var modeAttr = pill.getAttribute("data-meeting-mode");
+      var sel;
+      if (modeAttr) {
+        sel = state.chatMeetingMode === modeAttr;
+      } else {
+        sel = state.chatMeetingMode === "turns" && parseInt(pill.getAttribute("data-turns"), 10) === state.chatTurns;
+      }
       pill.classList.toggle("is-selected", sel);
       pill.setAttribute("aria-checked", sel ? "true" : "false");
     }
@@ -1232,7 +1271,6 @@
 
   function composerCopy() {
     if (state.chatMode === "meeting") {
-      var n = state.chatTurns;
       var speakers = (state.meetingSpeakers && state.meetingSpeakers.length >= 2)
         ? state.meetingSpeakers
         : DEFAULT_MEETING_SPEAKERS;
@@ -1242,6 +1280,20 @@
         var note = speakerAutoCopy(speakers[i]);
         if (note && autoNotes.indexOf(note) < 0) autoNotes += note;
       }
+      if (state.chatMeetingMode !== "turns") {
+        var label = meetingModeLabel(state.chatMeetingMode);
+        var placeholder = label + " 자동 회의 주제를 적어 주세요 (" + firstSpeaker + "가 먼저 시작해요)";
+        var hint;
+        if (state.chatMeetingMode === "unlimited") {
+          hint = "무제한 자동 회의 · [회의 중단]을 누를 때까지 계속 이어져요. 중간에 멈추지 않으면 Render 무료 서버가 잠들 때까지 돌 수 있어요." + autoNotes;
+        } else if (state.chatMeetingMode === "1h") {
+          hint = "1시간 자동 회의 · 1시간 동안 [회의 중단]을 누를 때까지 순서대로 이어서 답해요." + autoNotes;
+        } else {
+          hint = "1일 자동 회의 · 24시간 동안 [회의 중단]을 누를 때까지 순서대로 이어서 답해요." + autoNotes;
+        }
+        return { placeholder: placeholder, hint: hint };
+      }
+      var n = state.chatTurns;
       return {
         placeholder: n + "턴 회의 주제를 적어 주세요 (" + firstSpeaker + "가 먼저 시작해요)",
         hint: n + "턴 자동 회의 · " + composeSequence(n) + " 순서로 이어서 답해요. 회의 중에는 새 안건을 만들지 않아요." + autoNotes,
@@ -1270,7 +1322,16 @@
   function setChatTurns(turns) {
     if (VALID_TURNS.indexOf(turns) < 0) return;
     state.chatTurns = turns;
+    state.chatMeetingMode = "turns";
     safeSet(STORAGE.chatTurns, String(turns));
+    safeSet(STORAGE.chatMeetingMode, "turns");
+    applyComposerUI();
+  }
+
+  function setChatMeetingMode(mode) {
+    if (VALID_MEETING_MODES.indexOf(mode) < 0) return;
+    state.chatMeetingMode = mode;
+    safeSet(STORAGE.chatMeetingMode, mode);
     applyComposerUI();
   }
 
@@ -1417,9 +1478,18 @@
     var isMeeting = !!item.meeting_id;
     var parsed = parseMeetingMessage(item.message);
     var speaker = speakerFor(item.source);
+    var mode = isMeeting ? meetingModeOf(item, parsed) : "turns";
+    var isDuration = isMeeting && mode !== "turns";
+    var modeLabel = isDuration ? meetingModeLabel(mode) : null;
     var turn = isMeeting ? (parseInt(item.turn_index, 10) || parsed.turn || 1) : null;
-    var max = isMeeting ? (parseInt(item.max_turns, 10) || parsed.max || 1) : null;
-    var badgeText = isMeeting ? "회의 " + turn + "/" + max : null;
+    var max = isMeeting && !isDuration ? (parseInt(item.max_turns, 10) || parsed.max || 1) : null;
+    var badgeText = isMeeting
+      ? (isDuration ? "회의 " + turn + "턴 · " + modeLabel : "회의 " + turn + "/" + max)
+      : null;
+    var relayBase = isMeeting
+      ? (isDuration ? "회의 " + turn + "턴 · " + modeLabel : "회의 " + turn + "/" + max)
+      : "";
+    var stopped = isMeeting && (!!item.meeting_stopped || item.status === "stopped");
 
     if (!isMeeting || turn === 1) {
       // 사용자(나)의 지시: 오른쪽 노란 말풍선. 회의 머리말은 떼고 주제/지시 원문만 깔끔하게 표시
@@ -1428,12 +1498,22 @@
     } else {
       // 2턴 이후 중계문: 노란 말풍선 대신 가운데 한 줄 배지 (펼치기 없음)
       var relayLabel = item.reply
-        ? "회의 " + turn + "/" + max + " · " + speaker.name + "에게 전달 완료"
-        : "회의 " + turn + "/" + max + " · " + speaker.name + "에게 전달 중";
+        ? relayBase + " · " + speaker.name + "에게 전달 완료"
+        : (stopped
+          ? relayBase + " · " + speaker.name + " 답변 취소"
+          : relayBase + " · " + speaker.name + "에게 전달 중");
       nodes.push(buildRelayBadge(relayLabel, item.status === "pending"));
     }
 
-    if (item.reply) {
+    if (stopped && !item.reply) {
+      // 중단·만료로 취소된 대기 턴: 답변을 기다리지 않고 종료 안내만 표시
+      if (turn === 1) {
+        var stopText = item.meeting_stop_reason === "expired"
+          ? "회의 시간 만료 · " + speaker.name + " 답변 취소"
+          : "회의 중단됨 · " + speaker.name + " 답변 취소";
+        nodes.push(buildRelayBadge(stopText, false));
+      }
+    } else if (item.reply) {
       nodes.push(buildAiBubble(speaker, item.reply, badgeText, item.replied_at || item.created_at));
     } else if (item.status === "pending") {
       if (isPendingManual(item)) {
@@ -1459,9 +1539,102 @@
     return nodes;
   }
 
+  // 진행 중인(대기 턴이 있고 중단·만료되지 않은) 회의 목록
+  function getActiveMeetings() {
+    var list = [];
+    var byId = {};
+    for (var i = 0; i < state.feedItems.length; i++) {
+      var it = state.feedItems[i];
+      if (!it.meeting_id) continue;
+      if (it.status !== "pending") continue;
+      if (it.meeting_stopped) continue;
+      if (isMeetingExpired(it)) continue;
+      if (byId[it.meeting_id]) continue;
+      var parsed = parseMeetingMessage(it.message);
+      var mode = meetingModeOf(it, parsed);
+      var entry = {
+        meeting_id: it.meeting_id,
+        topic: it.topic || parsed.topic || "회의",
+        mode: mode,
+        turn: parseInt(it.turn_index, 10) || parsed.turn || 1,
+        ends_at: it.meeting_ends_at || null,
+      };
+      byId[it.meeting_id] = entry;
+      list.push(entry);
+    }
+    return list;
+  }
+
+  function formatRemaining(endsAt) {
+    if (!endsAt) return "";
+    var ms = Date.parse(endsAt) - Date.now();
+    if (isNaN(ms) || ms <= 0) return "곧 종료";
+    var min = Math.ceil(ms / 60000);
+    if (min >= 1440) {
+      var d = Math.floor(min / 1440);
+      var h = Math.floor((min % 1440) / 60);
+      return "남은 " + d + "일 " + h + "시간";
+    }
+    if (min >= 60) {
+      var hh = Math.floor(min / 60);
+      var mm = min % 60;
+      return "남은 " + hh + "시간 " + mm + "분";
+    }
+    return "남은 " + min + "분";
+  }
+
+  function renderMeetingBanner() {
+    var banner = $("meeting-banner");
+    if (!banner) return;
+    var meetings = getActiveMeetings();
+    banner.textContent = "";
+    if (!meetings.length) {
+      banner.hidden = true;
+      return;
+    }
+    banner.hidden = false;
+    for (var i = 0; i < meetings.length; i++) {
+      var m = meetings[i];
+      var row = el("div", "meeting-banner-item");
+      var info = el("div", "meeting-banner-info");
+      var label = m.mode === "turns" ? "턴 자동 회의" : meetingModeLabel(m.mode) + " 자동 회의";
+      info.appendChild(el("span", "meeting-banner-title", "진행 중 · " + label));
+      var metaText = m.turn + "턴 · " + m.topic + (m.ends_at ? " · " + formatRemaining(m.ends_at) : "");
+      info.appendChild(el("span", "meeting-banner-meta", metaText));
+      var btn = el("button", "btn-stop-meeting", "회의 중단");
+      btn.type = "button";
+      btn.setAttribute("data-meeting-id", m.meeting_id);
+      btn.setAttribute("data-meeting-mode", m.mode);
+      btn.setAttribute("aria-label", label + " 회의 중단");
+      row.appendChild(info);
+      row.appendChild(btn);
+      banner.appendChild(row);
+    }
+  }
+
+  async function stopMeeting(meetingId) {
+    if (!meetingId || state.stoppingMeeting) return;
+    var ok = window.confirm("진행 중인 회의를 중단할까요?\n중단하면 대기 중인 다음 턴과 자동 답변이 바로 멈춰요.");
+    if (!ok) return;
+    state.stoppingMeeting = true;
+    try {
+      await apiRequest("/api/muse-chat/stop-meeting", {
+        method: "POST",
+        body: { meeting_id: meetingId },
+      });
+      showToast("회의를 중단했어요.");
+      await refreshChat(true);
+    } catch (err) {
+      handleApiError(err, "chat");
+    } finally {
+      state.stoppingMeeting = false;
+    }
+  }
+
   function renderChat() {
     var feed = $("chat-feed");
     if (!feed) return;
+    renderMeetingBanner();
     var nearBottom = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 140;
     var prevScrollTop = feed.scrollTop;
     var focusInfo = captureManualFocus();
@@ -1526,7 +1699,11 @@
     $("chat-send").disabled = true;
     var body;
     if (state.chatMode === "meeting") {
-      body = { message: message, meeting_turns: state.chatTurns };
+      if (state.chatMeetingMode === "turns") {
+        body = { message: message, meeting_turns: state.chatTurns, meeting_mode: "turns" };
+      } else {
+        body = { message: message, meeting_turns: 1, meeting_mode: state.chatMeetingMode };
+      }
     } else {
       body = { message: message, meeting_turns: 1, target: state.chatTarget };
     }
@@ -1603,9 +1780,22 @@
     var turnPills = document.querySelectorAll(".turn-pill");
     for (var k = 0; k < turnPills.length; k++) {
       turnPills[k].addEventListener("click", function () {
+        var meetingMode = this.getAttribute("data-meeting-mode");
+        if (meetingMode) {
+          setChatMeetingMode(meetingMode);
+          return;
+        }
         setChatTurns(parseInt(this.getAttribute("data-turns"), 10));
       });
     }
+    $("meeting-banner").addEventListener("click", function (ev) {
+      var target = ev.target;
+      while (target && target !== this && !(target.classList && target.classList.contains("btn-stop-meeting"))) {
+        target = target.parentNode;
+      }
+      if (!target || target === this) return;
+      stopMeeting(target.getAttribute("data-meeting-id"));
+    });
     var targetPills = document.querySelectorAll("#chat-target-row .pill");
     for (var m = 0; m < targetPills.length; m++) {
       targetPills[m].addEventListener("click", function () {
@@ -1641,6 +1831,9 @@
   // 디버그·검증용 공개 헬퍼 (비밀값 없음)
   window.AIOffice = {
     parseMeetingMessage: parseMeetingMessage,
+    parseMeetingHeader: parseMeetingHeader,
+    meetingModeOf: meetingModeOf,
+    getActiveMeetings: getActiveMeetings,
     speakerFor: speakerFor,
     targetName: targetName,
     composeSequence: composeSequence,

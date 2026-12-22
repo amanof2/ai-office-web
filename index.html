@@ -88,6 +88,9 @@
           </div>
         </div>
 
+        <!-- 진행 중인 회의가 있으면 항상 보이는 회의 중단 배너 -->
+        <div id="meeting-banner" class="meeting-banner" aria-label="진행 중인 회의" aria-live="polite" hidden></div>
+
         <div id="chat-feed" class="chat-feed" aria-live="polite"></div>
         <p id="chat-empty" class="empty-state">아직 대화가 없어요. 첫 질문이나 회의를 시작해 보세요.</p>
 
@@ -99,10 +102,13 @@
               <button type="button" id="mode-once" class="mode-btn" role="radio" aria-checked="false" data-mode="once">1회 질문</button>
               <button type="button" id="mode-meeting" class="mode-btn" role="radio" aria-checked="false" data-mode="meeting">자동 회의</button>
             </div>
-            <div id="turns-row" class="pill-row turns-row" role="radiogroup" aria-label="회의 턴 수" hidden>
+            <div id="turns-row" class="pill-row turns-row" role="radiogroup" aria-label="회의 방식" hidden>
               <button type="button" class="pill turn-pill" data-turns="4" role="radio" aria-checked="false">4턴</button>
               <button type="button" class="pill turn-pill" data-turns="6" role="radio" aria-checked="false">6턴</button>
               <button type="button" class="pill turn-pill" data-turns="8" role="radio" aria-checked="false">8턴</button>
+              <button type="button" class="pill turn-pill turn-pill-mode" data-meeting-mode="1h" role="radio" aria-checked="false">1시간</button>
+              <button type="button" class="pill turn-pill turn-pill-mode" data-meeting-mode="1d" role="radio" aria-checked="false">1일</button>
+              <button type="button" class="pill turn-pill turn-pill-mode" data-meeting-mode="unlimited" role="radio" aria-checked="false">무제한</button>
             </div>
             <div id="chat-target-row" class="pill-row target-row" role="radiogroup" aria-label="대상 선택">
               <button type="button" class="pill target-pill" data-chat-target="web" role="radio" aria-checked="false">메타 뮤즈</button>
@@ -120,6 +126,7 @@
             <button id="chat-send" class="btn-primary btn-send" type="submit">보내기</button>
           </div>
           <p id="chat-hint" class="hint chat-hint"></p>
+          <p class="hint chat-server-note">Render 무료 서버는 15분 미사용 시 잠들고, 재시작되면 진행 중인 회의 상태가 초기화될 수 있어요.</p>
         </form>
       </main>
 

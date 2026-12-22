@@ -99,7 +99,8 @@ window.AI_OFFICE_CONFIG = {
 | Groq(초고속) (`source: groq`) | 왼쪽 · 연코랄 `#FFE7E0` | "G" | `.bubble-groq` |
 | OpenRouter(무료) (`source: openrouter`) | 왼쪽 · 연틸 `#DDF3F0` | "O" | `.bubble-openrouter` |
 
-- 메시지 본문의 머리말 `[자동 회의 n/max] 주제: ...` 은 떼고 **주제·지시 원문만** 깔끔하게 표시합니다.
+- 메시지 본문의 머리말 `[자동 회의 n/max] 주제: ...` 와 `[자동 회의 N턴 · 1시간|1일|무제한] 주제: ...` 을 파싱(`parseMeetingMessage` / `parseMeetingHeader`)해 떼고 **주제·지시 원문만** 깔끔하게 표시합니다.
+- 진행 중인 회의가 하나라도 있으면 채팅 탭 상단에 **`회의 중단` 배너**가 항상 보이고(4·6·8턴 포함 모든 모드), 누르면 확인 후 `POST /api/muse-chat/stop-meeting` 으로 대기 턴과 자동 연쇄를 멈춥니다.
 - **2턴 이후 중계문**은 노란 말풍선 대신 가운데 한 줄 배지로 접어 표시합니다(펼치기 없음):
   `회의 2/4 · 제미나이(Gemini)에게 전달 중` → 답변이 오면 `회의 2/4 · 제미나이(Gemini)에게 전달 완료`.
 - 메시지마다 `회의 n/N` 배지가 붙고, 대기 중인 항목이 있으면 입력창 위 상태줄에
@@ -108,8 +109,8 @@ window.AI_OFFICE_CONFIG = {
 
 #### 입력창 위 조작
 - **`1회 질문` / `자동 회의` 토글** — 선택은 `sessionStorage` 에 저장됩니다.
-- 자동 회의를 켜면 **`4턴` / `6턴` / `8턴` 알약 버튼**(기본 `4턴`)이 나타나고,
-  고른 값을 `meeting_turns` 로 전송합니다. 선택은 `sessionStorage` 에 저장되고,
+- 자동 회의를 켜면 **`4턴` / `6턴` / `8턴` + `1시간` / `1일` / `무제한` 알약 버튼**(총 6개, 기본 `4턴`)이 나타나고,
+  `4·6·8턴`은 `{meeting_turns: 4|6|8, meeting_mode: "turns"}`, `1시간·1일·무제한`은 `{meeting_turns: 1, meeting_mode: "1h"|"1d"|"unlimited"}`으로 전송합니다. 선택은 `sessionStorage`(`aiOffice.chatTurns`, `aiOffice.chatMeetingMode`)에 저장되고,
   안내 문구와 입력창 placeholder 도 턴 수에 맞춰 바뀝니다.
   - 기본 순환(피클 ↔ 제미나이): 4턴 `4턴 회의 주제를 적어 주세요 (피클AI가 먼저 시작해요)` /
     `4턴 자동 회의 · 피클AI → 제미나이(Gemini) → 피클AI → 제미나이(Gemini) 순서로 이어서 답해요. 회의 중에는 새 안건을 만들지 않아요.`
@@ -152,7 +153,8 @@ python3 -m http.server 8000
 | --- | --- |
 | 로그인 | `POST /api/auth/google` `{credential}` → `{session_token, email, expires_in: 86400}` |
 | 상태 배지·회의 순환 | `GET /health` → `{gemini_auto_enabled, groq_auto_enabled, openrouter_auto_enabled, gemini_model, meeting_speakers, ...}` (1분 캐시, 인증 불필요) |
-| 지시/질문 전송 | `POST /api/muse-chat/send` `{message, meeting_turns, target?}` |
+| 지시/질문 전송 | `POST /api/muse-chat/send` `{message, meeting_turns, meeting_mode?, target?}` |
+| 회의 중단 | `POST /api/muse-chat/stop-meeting` `{meeting_id}` (Google 로그인 Bearer 세션) |
 | 피드 동기화(두 탭 공통) | `GET /api/agent-chat/feed?limit=200` |
 | 화면 표시 ack | `POST /api/muse-chat/ack` `{ids: [...]}` |
 | 수동 중계 AI 답변 전송(쿠키·제미나이 자동 OFF) | `POST /api/muse-chat/reply` `{id: item.id, reply: text}` |
